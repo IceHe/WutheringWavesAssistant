@@ -15,6 +15,7 @@ from qfluentwidgets import (qconfig, QConfig, ConfigItem, OptionsConfigItem, Boo
                             FolderListValidator, Theme, FolderValidator, ConfigSerializer, EnumSerializer,
                             exceptionHandler, ConfigValidator)
 from src import __version__
+from src.config.config import CombatBackend
 from src.core.i18n import Language as GameLanguage
 from src.gui.common.boss import BossNameEnum
 from src.gui.common.globals import globalSignal
@@ -210,6 +211,8 @@ class ParamConfig(QConfig):
     exploreAutoCombatShortcut4 = ConfigItem("Explore", "AutoCombatShortcut4", None)
 
     # Game
+    combatBackend = OptionsConfigItem(
+        "Game", "CombatBackend", CombatBackend.WWA.value, OptionsValidator([b.value for b in CombatBackend]))
     gameLanguage = OptionsConfigItem("Game", "GameLanguage", None, OptionsValidator([
         GameLanguage.ZH.value,
         GameLanguage.EN.value,
