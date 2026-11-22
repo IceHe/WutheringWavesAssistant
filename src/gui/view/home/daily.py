@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal, QSize, QEvent, QCoreApplication, QModelIndex
+from PySide6.QtCore import Qt, Signal, QSize, QEvent, QCoreApplication, QModelIndex, QTime
 from PySide6.QtGui import QIcon, QColor, QIntValidator
 from PySide6.QtWidgets import (QWidget, QLabel, QFileDialog, QFrame, QVBoxLayout, QButtonGroup, QHBoxLayout,
                                QPushButton, QApplication, QSizePolicy, QFormLayout, QCheckBox, QGridLayout,
@@ -15,12 +15,12 @@ from qfluentwidgets import (FluentIcon as FIF, OptionsSettingCard, SwitchSetting
                             SettingCard, ComboBox, ConfigItem,
                             PushButton, ToolButton, MessageBox, ToggleToolButton, ToolTipFilter,
                             TransparentTogglePushButton, PrimarySplitToolButton, TransparentToggleToolButton,
-                            TransparentToolButton)
+                            TransparentToolButton, TimeEdit)
 
 from src.core.i18n import I18nText
 from src.core.resonator import Resonator
 from src.core.resource import Resource, Icon as ResourceIcon
-from src.gui.common.config import paramConfig
+from src.gui.common.config import DEFAULT_DAILY_SCHEDULE_TIME, paramConfig
 from src.gui.common.globals import globalParam, globalSignal
 from src.gui.common.style_sheet import StyleSheet
 from src.gui.common.task import TaskId, BaseTask, ValidationResult
@@ -2022,6 +2022,12 @@ class DailyWidget(MyScrollArea):
         self.unmuteGameCheckBox = CheckBox(self.tr("Unmute Game"), self.container)
         self.unmuteGameCheckBox.installEventFilter(ToolTipFilter(self.unmuteGameCheckBox))
         self.unmuteGameCheckBox.setToolTip(self.tr("Unmute the game when the task end. Win+Ctrl+V Open the system volume mixer, click the game icon to restore sound."))
+        self.dailyScheduleCheckBox = CheckBox(self.tr("Scheduled daily start"), self.container)
+        self.dailyScheduleCheckBox.setToolTip(self.tr("Keep WWA running to start dailies at the selected local time."))
+        self.dailyScheduleTimeEdit = TimeEdit(self.container)
+        self.dailyScheduleTimeEdit.setDisplayFormat("HH:mm")
+        self.dailyScheduleTimeEdit.setKeyboardTracking(False)
+        self.dailyScheduleTimeEdit.setAccessibleName(self.tr("Scheduled start time"))
 
         # 培养目标
         self.focusWeeklyChallenge = FocusLabel(self.container)
@@ -2252,6 +2258,10 @@ class DailyWidget(MyScrollArea):
         self.gridLayout.addWidget(self.unmuteGameCheckBox, row, 1)
 
         row += 1
+        self.gridLayout.addWidget(self.dailyScheduleCheckBox, row, 1)
+        self.gridLayout.addWidget(self.dailyScheduleTimeEdit, row, 2, Qt.AlignLeft)
+
+        row += 1
         self.gridLayout.addLayout(self.contentBottomLayout, row, 0, 1, 2)
 
         # # 参数：row=0（从第0行开始）, column=2（第3列）, rowSpan=3（跨3行）, columnSpan=1（占1列）
@@ -2297,6 +2307,11 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.muteGame, checked))
         self.unmuteGameCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.unmuteGame, checked))
+        self.dailyScheduleCheckBox.toggled.connect(self.dailyScheduleTimeEdit.setEnabled)
+        self.dailyScheduleCheckBox.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.dailyScheduleEnabled, checked))
+        self.dailyScheduleTimeEdit.timeChanged.connect(
+            lambda time: paramConfig.set(paramConfig.dailyScheduleTime, time.toString("HH:mm")))
 
         self.weeklyChallengeComboBox.currentIndexChanged.connect(
             lambda _: paramConfig.set(paramConfig.weeklyChallenge, self.weeklyChallengeComboBox.currentData()))
@@ -2344,6 +2359,10 @@ class DailyWidget(MyScrollArea):
         self.startGameCheckBox.setChecked(paramConfig.get(paramConfig.startGame))
         self.muteGameCheckBox.setChecked(paramConfig.get(paramConfig.muteGame))
         self.unmuteGameCheckBox.setChecked(paramConfig.get(paramConfig.unmuteGame))
+        self.dailyScheduleTimeEdit.setTime(QTime.fromString(paramConfig.get(paramConfig.dailyScheduleTime), "HH:mm"))
+        scheduled = paramConfig.get(paramConfig.dailyScheduleEnabled)
+        self.dailyScheduleCheckBox.setChecked(scheduled)
+        self.dailyScheduleTimeEdit.setEnabled(scheduled)
         self.multiAccountCheckBox.setChecked(paramConfig.get(paramConfig.dailyMultiAccount))
         self.dailyAccountRows.restore(paramConfig.get(paramConfig.dailyAccountSuffixes),
                                       paramConfig.get(paramConfig.dailyAccountTacetSuppression))
@@ -2467,6 +2486,8 @@ class DailyWidget(MyScrollArea):
         self.unmuteGameCheckBox.setChecked(False)
 
         self.focusResonatorComboBox.setCurrentModelIndex(self.focusResonatorNodes["Not selected"])
+        self.dailyScheduleCheckBox.setChecked(False)
+        self.dailyScheduleTimeEdit.setTime(QTime.fromString(DEFAULT_DAILY_SCHEDULE_TIME, "HH:mm"))
         self.multiAccountCheckBox.setChecked(False)
         self.dailyAccountRows.restore("", {})
         self.saveDailyAccounts()
