@@ -1922,6 +1922,7 @@ class DailyWidget(MyScrollArea):
             mi = self.tacetSuppressionComboBox.addItem(item.name, parent=parent, userData=item.id, icons=item.icons)
             self.tacetSuppressionNodes[item.id] = mi
             self.tacetSuppressionComboBox.setItemEnabled(mi, item.enable)
+        self.tacetSuppressionRewardWaypointCheckBox = CheckBox(self.tr("Use OKWW reward waypoint"), self.container)
 
         self.simulationChallengeCheckBox = CheckBox(self.tr("EXP Materials:"), self.container)
         self.simulationChallengeCheckBox.installEventFilter(ToolTipFilter(self.simulationChallengeCheckBox))
@@ -2187,6 +2188,9 @@ class DailyWidget(MyScrollArea):
         # self.gridLayout.addWidget(self.tacetSuppressionSettingButton, row, 2)
 
         row += 1
+        self.gridLayout.addWidget(self.tacetSuppressionRewardWaypointCheckBox, row, 2)
+
+        row += 1
         self.gridLayout.addWidget(self.__create_up_label(self.bountifulCrescendo), row, 0)
         self.gridLayout.addWidget(self.forgeryChallengeCheckBox, row, 1)
         self.gridLayout.addWidget(self.forgeryChallengeComboBox, row, 2)
@@ -2279,6 +2283,8 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.weeklyChallengeOpen, checked))
         for idx, cb in enumerate(self.buttonGroup):
             cb.toggled.connect(lambda checked, c=cb, i=idx: self.__onCheckboxGroupChanged(c, i, checked))
+        self.tacetSuppressionRewardWaypointCheckBox.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.tacetSuppressionRewardWaypoint, checked))
         self.nightmarePurificationCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.nightmarePurificationOpen, checked))
         self.tacetDiscordNestCheckBox.toggled.connect(
@@ -2333,6 +2339,8 @@ class DailyWidget(MyScrollArea):
         self.forgeryChallengeCheckBox.setChecked(paramConfig.get(paramConfig.forgeryChallengeOpen))
         self.bossChallengeCheckBox.setChecked(paramConfig.get(paramConfig.bossChallengeOpen))
         self.nightmarePurificationCheckBox.setChecked(paramConfig.get(paramConfig.nightmarePurificationOpen))
+        self.tacetSuppressionRewardWaypointCheckBox.setChecked(paramConfig.get(paramConfig.tacetSuppressionRewardWaypoint))
+        self.tacetSuppressionRewardWaypointCheckBox.setEnabled(self.tacetSuppressionCheckBox.isChecked())
         self.tacetDiscordNestCheckBox.setChecked(paramConfig.get(paramConfig.tacetDiscordNestOpen))
         self.activityCheckBox.setChecked(paramConfig.get(paramConfig.activityOpen))
         self.mailCheckBox.setChecked(paramConfig.get(paramConfig.mailOpen))
@@ -2409,6 +2417,7 @@ class DailyWidget(MyScrollArea):
         self.tacetSuppressionComboBox.setCurrentModelIndex(QModelIndex())
         paramConfig.set(paramConfig.tacetSuppression, None)
         self.tacetSuppressionCheckBox.setChecked(False)
+        self.tacetSuppressionRewardWaypointCheckBox.setChecked(False)
 
         self.simulationChallengeComboBox.setCurrentIndex(-1)
         paramConfig.set(paramConfig.simulationChallenge, None)
@@ -2472,6 +2481,7 @@ class DailyWidget(MyScrollArea):
             else:
                 self.buttonGroupComboBox[i].setEnabled(True)
                 paramConfig.set(self.buttonGroupOpen[i], False)
+        self.tacetSuppressionRewardWaypointCheckBox.setEnabled(self.tacetSuppressionCheckBox.isChecked())
 
     def __onNightmarePurificationSelectionChanged(self, indices: list[QModelIndex]):
         selected = self.nightmarePurificationComboBox.selectedData() or []

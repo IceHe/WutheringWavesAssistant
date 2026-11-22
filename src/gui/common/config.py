@@ -176,6 +176,7 @@ class ParamConfig(QConfig):
     weeklyChallengeOpen = ConfigItem("Daily", "WeeklyChallengeOpen", False, BoolValidator())
     tacetSuppression = ConfigItem("Daily", "TacetSuppression", None)
     tacetSuppressionOpen = ConfigItem("Daily", "TacetSuppressionOpen", False, BoolValidator())
+    tacetSuppressionRewardWaypoint = ConfigItem("Daily", "TacetSuppressionRewardWaypoint", False, BoolValidator())
     simulationChallenge = ConfigItem("Daily", "SimulationChallenge", None)
     simulationChallengeOpen = ConfigItem("Daily", "SimulationChallengeOpen", False, BoolValidator())
     forgeryChallenge = ConfigItem("Daily", "ForgeryChallenge", None)
