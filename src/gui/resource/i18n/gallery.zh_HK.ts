@@ -496,6 +496,10 @@
         <translation>聲骸材料:</translation>
     </message>
     <message>
+        <source>Use OKWW reward waypoint</source>
+        <translation>使用 OKWW 獎勵點導航</translation>
+    </message>
+    <message>
         <location filename="../../view/home/daily.py" line="1642"/>
         <source>Tacet Suppression</source>
         <translation>無音清剿</translation>
