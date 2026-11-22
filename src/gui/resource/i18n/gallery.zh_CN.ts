@@ -418,7 +418,11 @@
 <context>
     <name>DailyTask</name>
     <message>
-        <location filename="../../view/home/daily.py" line="155"/>
+        <source>Enter at least two different four-digit account suffixes.</source>
+        <translation>请填写至少两个不同的四位账号尾号。</translation>
+    </message>
+    <message>
+        <location filename="../../view/home/daily.py" line="154"/>
         <source>Task: </source>
         <translation>任务: </translation>
     </message>
@@ -426,7 +430,23 @@
 <context>
     <name>DailyWidget</name>
     <message>
-        <location filename="../../view/home/daily.py" line="184"/>
+        <source>Multi-account dailies</source>
+        <translation>多账号日常</translation>
+    </message>
+    <message>
+        <source>Run dailies in the listed order using saved game accounts.</source>
+        <translation>按填写顺序依次使用游戏已保存的账号完成日常。</translation>
+    </message>
+    <message>
+        <source>Last 4 digits, separated by commas</source>
+        <translation>账号尾号，多个用逗号隔开</translation>
+    </message>
+    <message>
+        <source>Account suffixes</source>
+        <translation>账号尾号</translation>
+    </message>
+    <message>
+        <location filename="../../view/home/daily.py" line="183"/>
         <source>Waveplates:</source>
         <translation>体力:</translation>
     </message>
