@@ -100,6 +100,7 @@ class DailyRuntimeConfig:
         self.unmuteGame: bool = bool(cfg.unmuteGame)
         self.multiAccount = cfg.multiAccount
         self.accountSuffixes = cfg.accountSuffixes
+        self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)
         self.accountTacetSuppression = cfg.accountTacetSuppression
         self.accountTacetDiscordNest = cfg.accountTacetDiscordNest
 
