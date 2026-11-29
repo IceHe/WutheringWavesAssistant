@@ -299,6 +299,7 @@ class DailyAccountRotationTest(unittest.TestCase):
         self.ctx.spec = TaskSpec(user_config=Config.from_dict({"Daily": {
             "MultiAccount": True, "AccountSuffixes": "1001，ABCD、1002", "StartGame": False,
             "AccountDisabledSuffixes": ["ａｂｃｄ"], "AccountTacetSuppression": {"ABCD": "PreviousTacetField"},
+            "AccountForgeryChallenge": {"1001": I18nText.WingfallChasm, "ABCD": "PreviousForgeryChallenge"},
         }}).to_dict())
         self.ctx.runtime.cfg = RuntimeConfig(self.ctx.spec.user_config)
         self.enterContext(patch.object(tasks, "task_init", return_value=(self.ctx, Mock())))
@@ -457,7 +458,9 @@ class DailyDisconnectTest(unittest.TestCase):
 
 class DailyAccountConfigTest(unittest.TestCase):
     def test_existing_settings_default_to_single_account(self):
-        self.assertFalse(RuntimeConfig(Config()).daily.multiAccount)
+        daily = RuntimeConfig(Config()).daily
+        self.assertFalse(daily.multiAccount)
+        self.assertEqual(daily.accountForgeryChallenge, {})
 
     def test_config_preserves_order_and_leading_zero(self):
         self.assertEqual(parse_daily_account_suffixes("1002， 0001、a12ｂ,abcd"), ("1002", "0001", "A12B", "ABCD"))
@@ -527,3 +530,36 @@ class DailyAccountConfigTest(unittest.TestCase):
                 unassigned = DailyWorkflow(ctx, account_suffix="9892").local
                 self.assertTrue(getattr(unassigned, group).is_active)
                 self.assertFalse(unassigned.tacetSuppressionFSM.is_active)
+
+    def test_account_forgery_overrides_global_material_and_runs_before_other_challenges(self):
+        from src.service.daily_workflow import DailyWorkflow, doMaterialCollection
+
+        wingfall, silent = I18nText.WingfallChasm, I18nText.SilentChasm
+        stillness = I18nText.TacetFieldHeartOfStillness
+        ctx = NodeContext()
+        ctx.runtime.cfg = RuntimeConfig(Config.from_dict({"Daily": {
+            "AccountForgeryChallenge": {"917a": silent},
+            "AccountTacetSuppression": {"917a": stillness},
+            "ForgeryChallenge": wingfall,
+            "ForgeryChallengeOpen": True,
+            "WeeklyChallenge": I18nText.OrdinanceOfTheInevitable,
+            "WeeklyChallengeOpen": True,
+        }}).to_dict())
+
+        local = DailyWorkflow(ctx, account_suffix="917A").local
+        self.assertEqual(local.account_forgery_id, silent)
+        self.assertEqual([child.name for child in local.forgeryChallengeFSM.children if child.is_active], [silent])
+        self.assertEqual([child.name for child in local.tacetSuppressionFSM.children if child.is_active], [stillness])
+        self.assertTrue(local.weeklyChallengeFSM.is_active)
+        self.assertEqual(doMaterialCollection(ctx, local), I18nText.ForgeryChallenge)
+        local.silentChasmFSM.set_enabled(False)
+        self.assertEqual(doMaterialCollection(ctx, local), I18nText.WeeklyChallenge)
+        local.weeklyChallengeFSM.set_enabled(False)
+        self.assertEqual(doMaterialCollection(ctx, local), I18nText.TacetSuppression)
+
+        for suffix in ("9892", None):
+            fallback = DailyWorkflow(ctx, account_suffix=suffix).local
+            self.assertIsNone(fallback.account_forgery_id)
+            self.assertEqual([child.name for child in fallback.forgeryChallengeFSM.children if child.is_active],
+                             [wingfall])
+            self.assertEqual(doMaterialCollection(ctx, fallback), I18nText.WeeklyChallenge)

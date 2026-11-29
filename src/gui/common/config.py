@@ -216,6 +216,7 @@ class ParamConfig(QConfig):
     dailyAccountSuffixes = ConfigItem("Daily", "AccountSuffixes", "")
     dailyAccountDisabledSuffixes = ConfigItem("Daily", "AccountDisabledSuffixes", [])
     dailyAccountTacetSuppression = ConfigItem("Daily", "AccountTacetSuppression", {})
+    dailyAccountForgeryChallenge = ConfigItem("Daily", "AccountForgeryChallenge", {})
     dailyAccountTacetDiscordNest = ConfigItem("Daily", "AccountTacetDiscordNest", {})
 
     # Explore
