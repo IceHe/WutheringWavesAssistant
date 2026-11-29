@@ -492,6 +492,22 @@
         <translation>帳號無音區</translation>
     </message>
     <message>
+        <source>Account weapon and skill materials</source>
+        <translation>帳號武器及技能材料</translation>
+    </message>
+    <message>
+        <source>Weapon and skill materials: not selected</source>
+        <translation>武器及技能材料：未設定</translation>
+    </message>
+    <message>
+        <source>Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.</source>
+        <translation>優先刷該材料，先雙倍領取，再單倍領取，共消耗 120 體力。</translation>
+    </message>
+    <message>
+        <source>Choose a valid weapon and skill materials challenge on row {row}.</source>
+        <translation>請為第 {row} 列選擇有效的武器及技能材料副本。</translation>
+    </message>
+    <message>
         <source>Remove account</source>
         <translation>移除帳號</translation>
     </message>

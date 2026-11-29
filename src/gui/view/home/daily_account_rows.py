@@ -50,6 +50,7 @@ class _AccountRow(QWidget):
         self.suffix = LineEdit(self)
         self.suffix.setFixedWidth(116)
         self.dungeon = ComboBox(self)
+        self.forgery = ComboBox(self)
         self.nests = PushButton(parent=self)
         self.nest_selection: TacetNestSelection | None = None
         self.remove = ToolButton(FluentIcon.CLOSE, self)
@@ -58,7 +59,11 @@ class _AccountRow(QWidget):
         layout.addWidget(self.handle)
         layout.addWidget(self.enabled_checkbox)
         layout.addWidget(self.suffix)
-        layout.addWidget(self.dungeon, 1)
+        challenges = QVBoxLayout()
+        challenges.setSpacing(4)
+        challenges.addWidget(self.dungeon)
+        challenges.addWidget(self.forgery)
+        layout.addLayout(challenges, 1)
         layout.addWidget(self.nests)
         layout.addWidget(self.remove)
 
@@ -107,10 +112,12 @@ class _NestSelectionDialog(MessageBoxBase):
 class DailyAccountRows(QWidget):
     changed = Signal()
 
-    def __init__(self, dungeons, nests, parent=None):
+    def __init__(self, dungeons, forgeries, nests, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._dungeons = dungeons
+        self._forgeries = {item.id: f"{item.name} - {item.weapon} - {item.region}"
+                           for item in forgeries if item.enable}
         self._nests = {item.id: f"{item.name} - {item.region}" for item in nests if item.enable}
         self._drop_before = None
         self.rows_layout = QVBoxLayout()
@@ -128,7 +135,7 @@ class DailyAccountRows(QWidget):
     def _rows(self):
         return [self.rows_layout.itemAt(index).widget() for index in range(self.rows_layout.count())]
 
-    def _add_row(self, suffix="", dungeon=None, nests=None, *, enabled=True):
+    def _add_row(self, suffix="", dungeon=None, forgery=None, nests=None, *, enabled=True):
         row = _AccountRow(self)
         row.handle.setAccessibleName(self.tr("Drag to reorder account"))
         row.handle.setToolTip(self.tr("Drag to reorder account"))
@@ -139,6 +146,9 @@ class DailyAccountRows(QWidget):
         row.suffix.setAccessibleName(self.tr("Account suffix"))
         row.suffix.setPlaceholderText(self.tr("Account suffix"))
         row.dungeon.setAccessibleName(self.tr("Account Tacet Field"))
+        row.forgery.setAccessibleName(self.tr("Account weapon and skill materials"))
+        row.forgery.setToolTip(self.tr(
+            "Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates."))
         row.nests.clicked.connect(lambda: self._edit_nests(row))
         self._set_nests(row, nests)
         row.remove.setAccessibleName(self.tr("Remove account"))
@@ -154,9 +164,19 @@ class DailyAccountRows(QWidget):
                 row.dungeon.addItem(dungeon, userData=dungeon)
                 index = row.dungeon.count() - 1
             row.dungeon.setCurrentIndex(index)
+        row.forgery.addItem(self.tr("Weapon and skill materials: not selected"), userData=None)
+        for dungeon_id, label in self._forgeries.items():
+            row.forgery.addItem(label, userData=dungeon_id)
+        if forgery is not None:
+            index = row.forgery.findData(forgery)
+            if index < 0:
+                row.forgery.addItem(forgery, userData=forgery)
+                index = row.forgery.count() - 1
+            row.forgery.setCurrentIndex(index)
         row.suffix.textChanged.connect(self.changed)
         row.enabled_checkbox.toggled.connect(self.changed)
         row.dungeon.currentIndexChanged.connect(self.changed)
+        row.forgery.currentIndexChanged.connect(self.changed)
         row.remove.clicked.connect(lambda: self._remove_row(row))
         self.rows_layout.addWidget(row)
         return row
@@ -193,8 +213,9 @@ class DailyAccountRows(QWidget):
         row.deleteLater()
         self.changed.emit()
 
-    def restore(self, suffix_text, dungeons, nests, disabled_suffixes):
+    def restore(self, suffix_text, dungeons, forgeries, nests, disabled_suffixes):
         dungeons = {suffix.upper(): dungeon for suffix, dungeon in dungeons.items()}
+        forgeries = {suffix.upper(): dungeon for suffix, dungeon in forgeries.items()}
         nests = {suffix.upper(): selection for suffix, selection in nests.items()}
         disabled_suffixes = {normalize_daily_account_suffix(suffix) for suffix in disabled_suffixes}
         for row in self._rows():
@@ -203,20 +224,23 @@ class DailyAccountRows(QWidget):
             row.deleteLater()
         for suffix in split_daily_account_suffixes(suffix_text):
             key = suffix.upper()
-            self._add_row(suffix, dungeons.get(key), nests.get(key), enabled=key not in disabled_suffixes)
+            self._add_row(suffix, dungeons.get(key), forgeries.get(key), nests.get(key),
+                          enabled=key not in disabled_suffixes)
         if not self.rows_layout.count():
             self._add_row()
 
     def configuration(self, *, require_minimum=False):
         suffixes = []
         overrides = {}
+        forgery_overrides = {}
         nest_overrides = {}
         disabled_suffixes = []
         for index, row in enumerate(self._rows(), 1):
             text = row.suffix.text().strip()
             dungeon = row.dungeon.currentData()
+            forgery = row.forgery.currentData()
             enabled = row.enabled_checkbox.isChecked()
-            if not text and dungeon is None and row.nest_selection is None:
+            if not text and dungeon is None and forgery is None and row.nest_selection is None:
                 continue
             if not text:
                 raise ValueError(self.tr("Enter an account suffix on row {row}.").format(row=index))
@@ -230,6 +254,11 @@ class DailyAccountRows(QWidget):
                 if enabled and not any(item.id == dungeon for item in self._dungeons):
                     raise ValueError(self.tr("Choose a valid Tacet Field on row {row}.").format(row=index))
                 overrides[suffix] = dungeon
+            if forgery is not None:
+                if enabled and forgery not in self._forgeries:
+                    raise ValueError(self.tr("Choose a valid weapon and skill materials challenge on row {row}.")
+                                     .format(row=index))
+                forgery_overrides[suffix] = forgery
             if row.nest_selection is not None:
                 nest_overrides[suffix] = row.nest_selection
             suffixes.append(suffix)
@@ -237,7 +266,7 @@ class DailyAccountRows(QWidget):
                 disabled_suffixes.append(suffix)
         if require_minimum and len(suffixes) == len(disabled_suffixes):
             raise ValueError(self.tr("Select at least one account for dailies."))
-        return ", ".join(suffixes), overrides, nest_overrides, disabled_suffixes
+        return ", ".join(suffixes), overrides, forgery_overrides, nest_overrides, disabled_suffixes
 
     def _dragged_row(self, event):
         handle = event.source()

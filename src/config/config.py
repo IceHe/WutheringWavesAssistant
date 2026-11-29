@@ -116,6 +116,7 @@ class DailyConfig(ConfigBase):
     accountSuffixes: str = ""
     accountDisabledSuffixes: list[str] = Field(default_factory=list)
     accountTacetSuppression: dict[str, str] = Field(default_factory=dict)
+    accountForgeryChallenge: dict[str, str] = Field(default_factory=dict)
     accountTacetDiscordNest: dict[str, TacetNestSelection] = Field(default_factory=dict)
 
     @field_validator("accountDisabledSuffixes")
@@ -123,7 +124,7 @@ class DailyConfig(ConfigBase):
     def normalize_disabled_suffixes(cls, suffixes: list[str]) -> list[str]:
         return list(dict.fromkeys(normalize_daily_account_suffix(suffix) for suffix in suffixes))
 
-    @field_validator("accountTacetSuppression", "accountTacetDiscordNest")
+    @field_validator("accountTacetSuppression", "accountForgeryChallenge", "accountTacetDiscordNest")
     @classmethod
     def normalize_account_override_suffixes(cls, overrides):
         normalized = {normalize_daily_account_suffix(suffix): selection for suffix, selection in overrides.items()}

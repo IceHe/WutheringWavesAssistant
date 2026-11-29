@@ -71,7 +71,7 @@ class DailyRuntimeConfig:
         self.tacetSuppressionId = cfg.tacetSuppression
         self.tacetSuppressionOpen: bool = bool(cfg.tacetSuppressionOpen)
         self.tacetSuppressionRewardWaypoint = cfg.tacetSuppressionRewardWaypoint
-        self.forgeryChallenge: bool = bool(cfg.forgeryChallenge)
+        self.forgeryChallengeId = cfg.forgeryChallenge
         self.forgeryChallengeOpen: bool = bool(cfg.forgeryChallengeOpen)
         self.simulationChallenge: bool = bool(cfg.simulationChallenge)
         self.simulationChallengeOpen: bool = bool(cfg.simulationChallengeOpen)
@@ -91,10 +91,10 @@ class DailyRuntimeConfig:
         self.accountSuffixes = cfg.accountSuffixes
         self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)
         self.accountTacetSuppression = cfg.accountTacetSuppression
+        self.accountForgeryChallenge = cfg.accountForgeryChallenge
         self.accountTacetDiscordNest = cfg.accountTacetDiscordNest
 
         self.__init_weeklyChallenge()
-        self.__init_forgeryChallenge()
         self.__init_simulationChallenge()
         self.__init_bossChallenge()
         self.__init_nightmarePurification()
@@ -111,28 +111,6 @@ class DailyRuntimeConfig:
         self.statueOfTheCrownless: bool = self._cfg.weeklyChallenge == I18nText.StatueOfTheCrownless
         self.chaoticJuncture: bool = self._cfg.weeklyChallenge == I18nText.ChaoticJuncture
         self.bellOfArchaicChants: bool = self._cfg.weeklyChallenge == I18nText.BellOfArchaicChants
-
-    def __init_forgeryChallenge(self):
-        self.wingfallChasm: bool = self._cfg.forgeryChallenge == I18nText.WingfallChasm
-        self.silentChasm: bool = self._cfg.forgeryChallenge == I18nText.SilentChasm
-        self.splitChasm: bool = self._cfg.forgeryChallenge == I18nText.SplitChasm
-        self.erodedChasm: bool = self._cfg.forgeryChallenge == I18nText.ErodedChasm
-        self.ashenChasm: bool = self._cfg.forgeryChallenge == I18nText.AshenChasm
-        self.fallenSanctum: bool = self._cfg.forgeryChallenge == I18nText.FallenSanctum
-        self.lessonInSunset: bool = self._cfg.forgeryChallenge == I18nText.LessonInSunset
-        self.strickenSanctum: bool = self._cfg.forgeryChallenge == I18nText.StrickenSanctum
-        self.lessonInVoid: bool = self._cfg.forgeryChallenge == I18nText.LessonInVoid
-        self.lessonInEmbers: bool = self._cfg.forgeryChallenge == I18nText.LessonInEmbers
-        self.gardenOfSalvation: bool = self._cfg.forgeryChallenge == I18nText.GardenOfSalvation
-        self.abyssOfInitiation: bool = self._cfg.forgeryChallenge == I18nText.AbyssOfInitiation
-        self.gardenOfAdoration: bool = self._cfg.forgeryChallenge == I18nText.GardenOfAdoration
-        self.abyssOfSacrifice: bool = self._cfg.forgeryChallenge == I18nText.AbyssOfSacrifice
-        self.abyssOfConfession: bool = self._cfg.forgeryChallenge == I18nText.AbyssOfConfession
-        self.flamingRemnants: bool = self._cfg.forgeryChallenge == I18nText.FlamingRemnants
-        self.mistyForest: bool = self._cfg.forgeryChallenge == I18nText.MistyForest
-        self.erodedRuins: bool = self._cfg.forgeryChallenge == I18nText.ErodedRuins
-        self.moonlitGroves: bool = self._cfg.forgeryChallenge == I18nText.MoonlitGroves
-        self.marigoldWoods: bool = self._cfg.forgeryChallenge == I18nText.MarigoldWoods
 
     def __init_simulationChallenge(self):
         self.resonancePotion: bool = self._cfg.simulationChallenge == I18nText.ResonancePotion

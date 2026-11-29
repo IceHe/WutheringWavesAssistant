@@ -1754,7 +1754,8 @@ class DailyWidget(ScrollArea):
         self.multiAccountCheckBox = CheckBox(self.tr("Multi-account dailies"), self.container)
         self.multiAccountCheckBox.setToolTip(self.tr("Run dailies in the listed order using saved game accounts."))
         nests = self.tacetDiscordNestMengzhou + self.tacetDiscordNestLahaiRoi
-        self.dailyAccountRows = DailyAccountRows(self.tacetSuppressionList, nests, self.container)
+        self.dailyAccountRows = DailyAccountRows(
+            self.tacetSuppressionList, self.forgeryChallengeList, nests, self.container)
 
         self.buttonGroup = [
             self.tacetSuppressionCheckBox,
@@ -2037,6 +2038,7 @@ class DailyWidget(ScrollArea):
         self.multiAccountCheckBox.setChecked(paramConfig.get(paramConfig.dailyMultiAccount))
         self.dailyAccountRows.restore(paramConfig.get(paramConfig.dailyAccountSuffixes),
                                       paramConfig.get(paramConfig.dailyAccountTacetSuppression),
+                                      paramConfig.get(paramConfig.dailyAccountForgeryChallenge),
                                       paramConfig.get(paramConfig.dailyAccountTacetDiscordNest),
                                       paramConfig.get(paramConfig.dailyAccountDisabledSuffixes))
         self.dailyAccountRows.setVisible(self.multiAccountCheckBox.isChecked())
@@ -2085,7 +2087,8 @@ class DailyWidget(ScrollArea):
 
     def saveDailyAccounts(self, *, require_minimum=False):
         items = (paramConfig.dailyAccountSuffixes, paramConfig.dailyAccountTacetSuppression,
-                 paramConfig.dailyAccountTacetDiscordNest, paramConfig.dailyAccountDisabledSuffixes)
+                 paramConfig.dailyAccountForgeryChallenge, paramConfig.dailyAccountTacetDiscordNest,
+                 paramConfig.dailyAccountDisabledSuffixes)
         values = self.dailyAccountRows.configuration(require_minimum=require_minimum)
         if values == tuple(paramConfig.get(item) for item in items):
             return
@@ -2138,7 +2141,7 @@ class DailyWidget(ScrollArea):
         self.dailyScheduleCheckBox.setChecked(False)
         self.dailyScheduleTimeEdit.setTime(QTime.fromString(DEFAULT_DAILY_SCHEDULE_TIME, "HH:mm"))
         self.multiAccountCheckBox.setChecked(False)
-        self.dailyAccountRows.restore("", {}, {}, [])
+        self.dailyAccountRows.restore("", {}, {}, {}, [])
         self.saveDailyAccounts()
 
     def __onCheckboxGroupChanged(self, cb, idx, checked):

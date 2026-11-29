@@ -36,6 +36,8 @@ class TaskLocal:
 
     def __init__(self, account_suffix: str | None = None):
         self.account_suffix = account_suffix
+        self.account_forgery_id: str | None = None
+        self.account_forgery_claims = 0
         self.combat_system = None
         ### ------- Guidebook MaterialCollection ForgeryChallenge -------
         self.wingfallChasmFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.WingfallChasm, count=6)
@@ -906,6 +908,8 @@ def doPhantasmaDreamlandRhapsody(ctx: NodeContext, local: TaskLocal, **kwargs) -
 @node(NodeName.doMaterialCollection)
 def doMaterialCollection(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[str]:
     # TODO 双倍流程？
+    if local.account_forgery_id and local.forgeryChallengeFSM.is_active:
+        return I18nText.ForgeryChallenge
     if local.weeklyChallengeFSM.is_active:
         return I18nText.WeeklyChallenge
     if local.forgeryChallengeFSM.is_active:
@@ -950,6 +954,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             break
         dungeon_name = ctx.tr(dungeon.id)
         cost = dungeon.waveplate or 40
+        account_claim = local.account_forgery_id == dungeon.id
+        required_waveplate = cost * 3 if account_claim and local.account_forgery_claims == 0 else cost
         logger.info(f"{dungeon_name.raw}")
 
         def _fail():
@@ -974,8 +980,14 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             if cur_waveplate is None or waveplate_crystal is None:
                 return _fail()
             # 体力不足
-            if cur_waveplate < cost:
-                fsm.complete()
+            if cur_waveplate < required_waveplate:
+                if account_claim:
+                    logger.info("Account %s: weapon and skill materials require %d waveplates, found %d",
+                                local.account_suffix, required_waveplate, cur_waveplate)
+                if account_claim and local.account_forgery_claims:
+                    fsm.fail()
+                else:
+                    fsm.complete()
                 return True
 
             # 今日剩余双倍奖励次数: 3/3
@@ -1165,6 +1177,13 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 if cur_waveplate is None or waveplate_crystal is None:
                     return _fail()
+                if account_claim:
+                    if cur_waveplate < required_waveplate:
+                        logger.warning("Account %s: waveplates dropped below %d before claiming forgery rewards",
+                                       local.account_suffix, required_waveplate)
+                        fsm.fail()
+                        return _fail()
+                    return _claim_account_forgery_reward(ctx, local, ui, fsm)
                 if cur_waveplate < cost:
                     fsm.complete()
                     return True
@@ -1216,6 +1235,49 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         elif fsm.status in [TaskStatus.IN_PROGRESS, TaskStatus.WAITING]:
             fsm.fail()
     return False
+
+
+def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, fsm: LatchTaskFSM) -> bool:
+    claim = I18nText.ForgeryClaimX2 if local.account_forgery_claims == 0 else I18nText.ForgeryClaim
+    exit_text = ctx.tr(I18nText.ForgeryExit)
+    restart_text = ctx.tr(I18nText.ForgeryRestart)
+    replenish = ctx.tr(I18nText.ReplenishWaveplate)
+    cancel = ctx.tr(I18nText.WeeklyCancel)
+    reminder = ctx.tr(I18nText.DoNotShowAgain)
+
+    def read_result():
+        ui.snapshot()
+        if ui.search(replenish) or (ui.search(cancel) and ui.search(reminder)):
+            return "replenish"
+        if ui.search(exit_text) and ui.search(restart_text):
+            return "claimed"
+        return None
+
+    if not ui.snapshot().click_text(ctx.tr(claim), delay=0.4):
+        logger.warning("Account %s: forgery claim button %s was not found", local.account_suffix, claim)
+        fsm.fail()
+        ui.esc().sleep(1.2)
+        return False
+
+    result = ui.sleep(0.3).wait(timeout=5).until(read_result)
+    if result != "claimed":
+        if result != "replenish" or not ui.click_text(cancel, delay=0.2):
+            ui.esc()
+        logger.warning("Account %s: forgery claim %s could not be confirmed (%s)",
+                       local.account_suffix, claim, result)
+        fsm.fail()
+        return False
+
+    local.account_forgery_claims += 1
+    logger.info("Account %s: confirmed forgery reward claim %d/2", local.account_suffix,
+                local.account_forgery_claims)
+    if local.account_forgery_claims == 2:
+        fsm.complete()
+    # Reenter through the guidebook, as the existing forgery workflow does between clears.
+    if not ui.click_text(exit_text, delay=0.3, times=2, interval=0.3):
+        ui.esc()
+    ui.sleep(1.2)
+    return True
 
 
 @node(NodeName.doSimulationChallenge)
@@ -3155,8 +3217,13 @@ class DailyWorkflow(AbstractWorkflow):
         """根据配置初始化任务状态"""
         cfg = self.ctx.runtime.cfg.daily
         logger.debug(f"cfg: {cfg}")
+        forgery_override = cfg.accountForgeryChallenge.get(self.local.account_suffix)
+        self.local.account_forgery_id = forgery_override
         tacet_override = cfg.accountTacetSuppression.get(self.local.account_suffix)
         tacet_id = tacet_override or (cfg.tacetSuppressionId if cfg.tacetSuppressionOpen else None)
+        forgery_id = forgery_override
+        if forgery_id is None and not tacet_override and cfg.forgeryChallengeOpen:
+            forgery_id = cfg.forgeryChallengeId
 
         # ------- Root -------
         self.local.rootFSM.set_enabled(True)
@@ -3179,7 +3246,7 @@ class DailyWorkflow(AbstractWorkflow):
         self.local.activityWeeklyFSM.set_enabled(cfg.activityOpen and cfg.activityWeeklyOpen)
 
         ## ------- Guidebook MaterialCollection -------
-        self.local.forgeryChallengeFSM.set_enabled(not tacet_override and cfg.forgeryChallengeOpen and cfg.forgeryChallenge)
+        self.local.forgeryChallengeFSM.set_enabled(forgery_id is not None)
         self.local.simulationChallengeFSM.set_enabled(cfg.simulationChallengeOpen and cfg.simulationChallenge)
         self.local.bossChallengeFSM.set_enabled(not tacet_override and cfg.bossChallengeOpen and cfg.bossChallenge)
         self.local.tacetSuppressionFSM.set_enabled(tacet_id is not None)
@@ -3191,26 +3258,8 @@ class DailyWorkflow(AbstractWorkflow):
         ## ------- Guidebook PathOfGrowth -------
 
         ### ------- Guidebook MaterialCollection ForgeryChallenge -------
-        self.local.wingfallChasmFSM.set_enabled(cfg.wingfallChasm)
-        self.local.silentChasmFSM.set_enabled(cfg.silentChasm)
-        self.local.splitChasmFSM.set_enabled(cfg.splitChasm)
-        self.local.erodedChasmFSM.set_enabled(cfg.erodedChasm)
-        self.local.ashenChasmFSM.set_enabled(cfg.ashenChasm)
-        self.local.fallenSanctumFSM.set_enabled(cfg.fallenSanctum)
-        self.local.lessonInSunsetFSM.set_enabled(cfg.lessonInSunset)
-        self.local.strickenSanctumFSM.set_enabled(cfg.strickenSanctum)
-        self.local.lessonInVoidFSM.set_enabled(cfg.lessonInVoid)
-        self.local.lessonInEmbersFSM.set_enabled(cfg.lessonInEmbers)
-        self.local.gardenOfSalvationFSM.set_enabled(cfg.gardenOfSalvation)
-        self.local.abyssOfInitiationFSM.set_enabled(cfg.abyssOfInitiation)
-        self.local.gardenOfAdorationFSM.set_enabled(cfg.gardenOfAdoration)
-        self.local.abyssOfSacrificeFSM.set_enabled(cfg.abyssOfSacrifice)
-        self.local.abyssOfConfessionFSM.set_enabled(cfg.abyssOfConfession)
-        self.local.flamingRemnantsFSM.set_enabled(cfg.flamingRemnants)
-        self.local.mistyForestFSM.set_enabled(cfg.mistyForest)
-        self.local.erodedRuinsFSM.set_enabled(cfg.erodedRuins)
-        self.local.moonlitGrovesFSM.set_enabled(cfg.moonlitGroves)
-        self.local.marigoldWoodsFSM.set_enabled(cfg.marigoldWoods)
+        for challenge in self.local.forgeryChallengeFSM.children:
+            challenge.set_enabled(challenge.name == forgery_id)
 
         ### ------- Guidebook MaterialCollection SimulationChallenge -------
         self.local.resonancePotionFSM.set_enabled(cfg.resonancePotion)

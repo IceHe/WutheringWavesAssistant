@@ -26,8 +26,8 @@ class DailyAccountRowsTest(unittest.TestCase):
         self.addCleanup(app.removeTranslator, translator)
 
         items = (paramConfig.dailyMultiAccount, paramConfig.dailyAccountSuffixes,
-                 paramConfig.dailyAccountTacetSuppression, paramConfig.dailyAccountTacetDiscordNest,
-                 paramConfig.dailyAccountDisabledSuffixes)
+                 paramConfig.dailyAccountTacetSuppression, paramConfig.dailyAccountForgeryChallenge,
+                 paramConfig.dailyAccountTacetDiscordNest, paramConfig.dailyAccountDisabledSuffixes)
         original = [paramConfig.get(item) for item in items]
         for item, value in zip(items, original):
             self.addCleanup(paramConfig.set, item, value, False)
@@ -35,7 +35,7 @@ class DailyAccountRowsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "param-config.json"
             with patch.object(paramConfig._cfg, "file", path):
-                for item, value in zip(items, (False, "6663, 9892", {}, {}, [])):
+                for item, value in zip(items, (False, "6663, 9892", {}, {}, {}, [])):
                     paramConfig.set(item, value, save=False)
                 widget = DailyWidget()
                 self.addCleanup(widget.close)
@@ -47,14 +47,18 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertFalse(rows.isHidden())
                 first, second = rows._rows()
                 self.assertEqual(first.dungeon.currentText(), "沿用全局")
+                self.assertEqual(first.forgery.currentText(), "武器及技能材料：未设置")
                 self.assertEqual(first.nests.text(), "聚落：沿用全局")
                 self.assertTrue(first.enabled_checkbox.isChecked())
                 self.assertTrue(second.enabled_checkbox.isChecked())
-                self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, []))
+                self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, {}, []))
 
                 stillness, flames = I18nText.TacetFieldHeartOfStillness, I18nText.TacetFieldHeartOfFlames
                 first.dungeon.setCurrentIndex(first.dungeon.findData(stillness))
                 second.dungeon.setCurrentIndex(second.dungeon.findData(flames))
+                wingfall, silent = I18nText.WingfallChasm, I18nText.SilentChasm
+                first.forgery.setCurrentIndex(first.forgery.findData(wingfall))
+                second.forgery.setCurrentIndex(second.forgery.findData(silent))
                 rows.add_button.click()
                 third = rows._rows()[2]
                 third.suffix.setText("917")
@@ -111,6 +115,8 @@ class DailyAccountRowsTest(unittest.TestCase):
                 snapshot = Config.load(path).daily
                 self.assertEqual(parse_daily_account_suffixes(snapshot.accountSuffixes), ("917A", "9892", "6663"))
                 self.assertEqual(snapshot.accountTacetSuppression, {"6663": stillness, "9892": flames})
+                selected_forgeries = {"6663": wingfall, "9892": silent}
+                self.assertEqual(snapshot.accountForgeryChallenge, selected_forgeries)
                 self.assertEqual(snapshot.accountTacetDiscordNest, selected_nests)
                 self.assertEqual(snapshot.accountDisabledSuffixes, ["9892"])
                 self.assert_submission_order(path, snapshot)
@@ -119,9 +125,13 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.addCleanup(reopened.close)
                 editor = reopened.dailyAccountRows
                 self.assertEqual(editor.configuration(require_minimum=True),
-                                 ("917A, 9892, 6663", {"6663": stillness, "9892": flames}, selected_nests, ["9892"]))
+                                 ("917A, 9892, 6663", {"6663": stillness, "9892": flames},
+                                  selected_forgeries, selected_nests, ["9892"]))
                 row, disabled, last = editor._rows()
                 self.assertFalse(disabled.enabled_checkbox.isChecked())
+                self.assertEqual(disabled.forgery.currentData(), silent)
+                last.forgery.setCurrentIndex(0)
+                self.assertEqual(Config.load(path).daily.accountForgeryChallenge, {"9892": silent})
                 row.enabled_checkbox.click()
                 self.assertTrue(reopened.task.validate().success)
                 last.enabled_checkbox.click()
@@ -164,7 +174,8 @@ class DailyAccountRowsTest(unittest.TestCase):
             def start():
                 config = Config.from_dict(spec.user_config).daily
                 submissions.append((parse_daily_account_suffixes(config.accountSuffixes),
-                                    config.accountTacetSuppression, config.accountTacetDiscordNest,
+                                    config.accountTacetSuppression, config.accountForgeryChallenge,
+                                    config.accountTacetDiscordNest,
                                     config.accountDisabledSuffixes))
                 event.clear()
 
@@ -181,4 +192,5 @@ class DailyAccountRowsTest(unittest.TestCase):
             with patch.object(application, "before"), patch("sys.argv", ["main.py", "--task", "DailyTask"]):
                 application.run()
         self.assertEqual(submissions, [(("917A", "9892", "6663"), saved.accountTacetSuppression,
-                                        saved.accountTacetDiscordNest, saved.accountDisabledSuffixes)] * 2)
+                                        saved.accountForgeryChallenge, saved.accountTacetDiscordNest,
+                                        saved.accountDisabledSuffixes)] * 2)
