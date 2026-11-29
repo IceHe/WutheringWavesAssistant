@@ -496,8 +496,16 @@
         <translation>账号武器及技能材料</translation>
     </message>
     <message>
-        <source>Weapon and skill materials: not selected</source>
-        <translation>武器及技能材料：未设置</translation>
+        <source>Tacet Field</source>
+        <translation>无音区</translation>
+    </message>
+    <message>
+        <source>Skill materials</source>
+        <translation>武器及技能材料</translation>
+    </message>
+    <message>
+        <source>Not selected</source>
+        <translation>未设置</translation>
     </message>
     <message>
         <source>Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.</source>

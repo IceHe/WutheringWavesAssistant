@@ -1,7 +1,9 @@
 from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter, QPalette, QPen
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
-from qfluentwidgets import CheckBox, ComboBox, FluentIcon, LineEdit, MessageBoxBase, PushButton, SubtitleLabel, ToolButton
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton,
+                               QVBoxLayout, QWidget)
+from qfluentwidgets import (BodyLabel, CheckBox, ComboBox, FluentIcon, LineEdit, MessageBoxBase, PushButton,
+                           SimpleCardWidget, SubtitleLabel, ToolButton, TransparentToolButton)
 
 from src.config.config import TacetNestSelection, normalize_daily_account_suffix, split_daily_account_suffixes
 
@@ -9,9 +11,10 @@ from src.config.config import TacetNestSelection, normalize_daily_account_suffix
 _ROW_MIME = "application/x-wwa-daily-account-row"
 
 
-class _DragHandle(QLabel):
+class _DragHandle(BodyLabel):
     def __init__(self, parent):
-        super().__init__("⠿", parent)
+        super().__init__(parent)
+        self.setText("⠿")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFixedWidth(24)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -42,30 +45,66 @@ class _DragHandle(QLabel):
         super().mouseReleaseEvent(event)
 
 
-class _AccountRow(QWidget):
+class _AccountComboBox(ComboBox):
     def __init__(self, parent):
         super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(80)
+
+    def setText(self, text):
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        contents = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self)
+        QPushButton.setText(self, self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, contents.width()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.currentText())
+
+
+class _AccountRow(SimpleCardWidget):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.handle = _DragHandle(self)
         self.enabled_checkbox = CheckBox(parent=self)
+        self.enabled_checkbox.setFixedWidth(24)
+        self.suffix_label = BodyLabel(self)
         self.suffix = LineEdit(self)
-        self.suffix.setFixedWidth(116)
-        self.dungeon = ComboBox(self)
-        self.forgery = ComboBox(self)
+        self.suffix.setFixedWidth(100)
+        self.dungeon_label = BodyLabel(self)
+        self.dungeon = _AccountComboBox(self)
+        self.forgery_label = BodyLabel(self)
+        self.forgery = _AccountComboBox(self)
         self.nests = PushButton(parent=self)
         self.nest_selection: TacetNestSelection | None = None
-        self.remove = ToolButton(FluentIcon.CLOSE, self)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.handle)
-        layout.addWidget(self.enabled_checkbox)
-        layout.addWidget(self.suffix)
-        challenges = QVBoxLayout()
-        challenges.setSpacing(4)
-        challenges.addWidget(self.dungeon)
-        challenges.addWidget(self.forgery)
-        layout.addLayout(challenges, 1)
-        layout.addWidget(self.nests)
-        layout.addWidget(self.remove)
+        self.remove = TransparentToolButton(FluentIcon.DELETE, self)
+
+        account = QHBoxLayout()
+        account.setSpacing(8)
+        account.addWidget(self.handle)
+        account.addWidget(self.enabled_checkbox)
+        account.addWidget(self.suffix_label)
+        account.addWidget(self.suffix)
+        account.addStretch()
+        account.addWidget(self.remove)
+
+        settings = QHBoxLayout()
+        settings.setSpacing(8)
+        settings.addWidget(self.dungeon_label)
+        settings.addWidget(self.dungeon, 1)
+        settings.addSpacing(4)
+        settings.addWidget(self.forgery_label)
+        settings.addWidget(self.forgery, 1)
+        settings.addSpacing(4)
+        settings.addWidget(self.nests)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 6, 12, 10)
+        layout.setSpacing(4)
+        layout.addLayout(account)
+        layout.addLayout(settings)
+        self.setMinimumHeight(layout.sizeHint().height())
 
 
 class _NestSelectionDialog(MessageBoxBase):
@@ -122,7 +161,7 @@ class DailyAccountRows(QWidget):
         self._drop_before = None
         self.rows_layout = QVBoxLayout()
         self.rows_layout.setContentsMargins(1, 3, 1, 3)
-        self.rows_layout.setSpacing(6)
+        self.rows_layout.setSpacing(8)
         self.add_button = ToolButton(FluentIcon.ADD, self)
         self.add_button.setAccessibleName(self.tr("Add account"))
         self.add_button.setToolTip(self.tr("Add account"))
@@ -143,13 +182,21 @@ class DailyAccountRows(QWidget):
         row.enabled_checkbox.setAccessibleName(enabled_label)
         row.enabled_checkbox.setToolTip(enabled_label)
         row.enabled_checkbox.setChecked(enabled)
-        row.suffix.setAccessibleName(self.tr("Account suffix"))
-        row.suffix.setPlaceholderText(self.tr("Account suffix"))
+        suffix_label = self.tr("Account suffix")
+        row.suffix_label.setText(suffix_label)
+        row.suffix.setAccessibleName(suffix_label)
+        row.dungeon_label.setText(self.tr("Tacet Field"))
         row.dungeon.setAccessibleName(self.tr("Account Tacet Field"))
+        row.dungeon.currentTextChanged.connect(row.dungeon.setToolTip)
+        row.forgery_label.setText(self.tr("Skill materials"))
         row.forgery.setAccessibleName(self.tr("Account weapon and skill materials"))
-        row.forgery.setToolTip(self.tr(
-            "Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates."))
+        forgery_help = self.tr(
+            "Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.")
+        row.forgery.currentTextChanged.connect(lambda text: row.forgery.setToolTip(f"{text}\n{forgery_help}"))
         row.nests.clicked.connect(lambda: self._edit_nests(row))
+        summaries = (self._nest_summary(selection) for selection in (None, "All", [], list(self._nests)))
+        row.nests.setText(max(summaries, key=row.nests.fontMetrics().horizontalAdvance))
+        row.nests.setMinimumWidth(row.nests.sizeHint().width())
         self._set_nests(row, nests)
         row.remove.setAccessibleName(self.tr("Remove account"))
         row.remove.setToolTip(self.tr("Remove account"))
@@ -164,7 +211,7 @@ class DailyAccountRows(QWidget):
                 row.dungeon.addItem(dungeon, userData=dungeon)
                 index = row.dungeon.count() - 1
             row.dungeon.setCurrentIndex(index)
-        row.forgery.addItem(self.tr("Weapon and skill materials: not selected"), userData=None)
+        row.forgery.addItem(self.tr("Not selected"), userData=None)
         for dungeon_id, label in self._forgeries.items():
             row.forgery.addItem(label, userData=dungeon_id)
         if forgery is not None:
@@ -181,16 +228,18 @@ class DailyAccountRows(QWidget):
         self.rows_layout.addWidget(row)
         return row
 
+    def _nest_summary(self, selection):
+        if selection is None:
+            return self.tr("Nests: use global setting")
+        if selection == "All":
+            return self.tr("Nests: all")
+        if not selection:
+            return self.tr("Nests: skip")
+        return self.tr("Nests: {count} selected").format(count=len(selection))
+
     def _set_nests(self, row, selection):
         row.nest_selection = selection
-        if selection is None:
-            summary = self.tr("Nests: use global setting")
-        elif selection == "All":
-            summary = self.tr("Nests: all")
-        elif not selection:
-            summary = self.tr("Nests: skip")
-        else:
-            summary = self.tr("Nests: {count} selected").format(count=len(selection))
+        summary = self._nest_summary(selection)
         row.nests.setText(summary)
         row.nests.setToolTip("\n".join(self._nests.get(nest_id, nest_id) for nest_id in selection)
                             if isinstance(selection, list) and selection else summary)
