@@ -3220,13 +3220,19 @@ class DailyWorkflow(AbstractWorkflow):
         """根据配置初始化任务状态"""
         cfg = self.ctx.runtime.cfg.daily
         logger.debug(f"cfg: {cfg}")
-        forgery_override = cfg.accountForgeryChallenge.get(self.local.account_suffix)
-        self.local.account_forgery_id = forgery_override
-        tacet_override = cfg.accountTacetSuppression.get(self.local.account_suffix)
-        tacet_id = tacet_override or (cfg.tacetSuppressionId if cfg.tacetSuppressionOpen else None)
-        forgery_id = forgery_override
-        if forgery_id is None and not tacet_override and cfg.forgeryChallengeOpen:
-            forgery_id = cfg.forgeryChallengeId
+        suffix = self.local.account_suffix
+        tacet_override = cfg.accountTacetSuppression.get(suffix)
+        tacet_enabled = suffix not in cfg.accountTacetSuppressionDisabledSuffixes
+        tacet_id = None
+        if tacet_enabled:
+            tacet_id = tacet_override or (cfg.tacetSuppressionId if cfg.tacetSuppressionOpen else None)
+
+        forgery_id = None
+        if suffix not in cfg.accountForgeryChallengeDisabledSuffixes:
+            self.local.account_forgery_id = cfg.accountForgeryChallenge.get(suffix)
+            forgery_id = self.local.account_forgery_id
+            if forgery_id is None and not (tacet_enabled and tacet_override) and cfg.forgeryChallengeOpen:
+                forgery_id = cfg.forgeryChallengeId
 
         # ------- Root -------
         self.local.rootFSM.set_enabled(True)

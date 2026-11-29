@@ -92,6 +92,8 @@ class DailyRuntimeConfig:
         self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)
         self.accountTacetSuppression = cfg.accountTacetSuppression
         self.accountForgeryChallenge = cfg.accountForgeryChallenge
+        self.accountTacetSuppressionDisabledSuffixes = frozenset(cfg.accountTacetSuppressionDisabledSuffixes)
+        self.accountForgeryChallengeDisabledSuffixes = frozenset(cfg.accountForgeryChallengeDisabledSuffixes)
         self.accountTacetDiscordNest = cfg.accountTacetDiscordNest
 
         self.__init_weeklyChallenge()

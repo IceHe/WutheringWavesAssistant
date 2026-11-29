@@ -298,8 +298,11 @@ class DailyAccountRotationTest(unittest.TestCase):
     def test_rotation_resets_daily_state_and_reports_once_at_end(self):
         self.ctx.spec = TaskSpec(user_config=Config.from_dict({"Daily": {
             "MultiAccount": True, "AccountSuffixes": "1001，ABCD、1002", "StartGame": False,
-            "AccountDisabledSuffixes": ["ａｂｃｄ"], "AccountTacetSuppression": {"ABCD": "PreviousTacetField"},
-            "AccountForgeryChallenge": {"1001": I18nText.WingfallChasm, "ABCD": "PreviousForgeryChallenge"},
+            "AccountDisabledSuffixes": ["ａｂｃｄ"],
+            "AccountTacetSuppression": {"ABCD": "PreviousTacetField", "1002": "PreviousTacetField"},
+            "AccountForgeryChallenge": {"1001": I18nText.WingfallChasm, "1002": "PreviousForgeryChallenge"},
+            "AccountTacetSuppressionDisabledSuffixes": ["1002"],
+            "AccountForgeryChallengeDisabledSuffixes": ["1002"],
         }}).to_dict())
         self.ctx.runtime.cfg = RuntimeConfig(self.ctx.spec.user_config)
         self.enterContext(patch.object(tasks, "task_init", return_value=(self.ctx, Mock())))
@@ -563,3 +566,33 @@ class DailyAccountConfigTest(unittest.TestCase):
             self.assertEqual([child.name for child in fallback.forgeryChallengeFSM.children if child.is_active],
                              [wingfall])
             self.assertEqual(doMaterialCollection(ctx, fallback), I18nText.WeeklyChallenge)
+
+    def test_account_material_switches_skip_selected_and_inherited_challenges(self):
+        from src.service.daily_workflow import DailyWorkflow, doMaterialCollection
+
+        field = I18nText.TacetFieldHeartOfStillness
+        forgery = I18nText.WingfallChasm
+        ctx = NodeContext()
+        ctx.runtime.cfg = RuntimeConfig(Config.from_dict({"Daily": {
+            "AccountTacetSuppression": {"1001": field, "1002": field, "1003": field},
+            "AccountForgeryChallenge": {"1001": forgery, "1002": forgery},
+            "AccountTacetSuppressionDisabledSuffixes": ["1002", "1003", "ａ１２ｂ"],
+            "AccountForgeryChallengeDisabledSuffixes": ["1001", "a12b"],
+            "TacetSuppression": field,
+            "TacetSuppressionOpen": True,
+            "ForgeryChallenge": forgery,
+            "ForgeryChallengeOpen": True,
+        }}).to_dict())
+        cases = (
+            ("1001", True, False, I18nText.TacetSuppression),
+            ("1002", False, True, I18nText.ForgeryChallenge),
+            ("1003", False, True, I18nText.ForgeryChallenge),
+            ("A12B", False, False, None),
+            (None, True, True, I18nText.ForgeryChallenge),
+        )
+        for suffix, tacet_enabled, forgery_enabled, next_challenge in cases:
+            with self.subTest(suffix=suffix):
+                local = DailyWorkflow(ctx, account_suffix=suffix).local
+                self.assertEqual(local.tacetSuppressionFSM.is_active, tacet_enabled)
+                self.assertEqual(local.forgeryChallengeFSM.is_active, forgery_enabled)
+                self.assertEqual(doMaterialCollection(ctx, local), next_challenge)

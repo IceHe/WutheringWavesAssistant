@@ -678,10 +678,12 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                     raise ValueError("Select at least one account for dailies.")
                 for suffix in suffixes:
                     dungeon_id = cfg.accountTacetSuppression.get(suffix)
-                    if dungeon_id is not None and dungeon_id not in Dungeon.TacetSuppression:
+                    if (suffix not in cfg.accountTacetSuppressionDisabledSuffixes
+                            and dungeon_id is not None and dungeon_id not in Dungeon.TacetSuppression):
                         raise ValueError(f"Unknown tacet field {dungeon_id!r} for account ending in {suffix}")
                     forgery_id = cfg.accountForgeryChallenge.get(suffix)
-                    if forgery_id is not None and forgery_id not in Dungeon.ForgeryChallenge:
+                    if (suffix not in cfg.accountForgeryChallengeDisabledSuffixes
+                            and forgery_id is not None and forgery_id not in Dungeon.ForgeryChallenge):
                         raise ValueError(f"Unknown forgery challenge {forgery_id!r} for account ending in {suffix}")
                     nests = cfg.accountTacetDiscordNest.get(suffix)
                     if isinstance(nests, list):

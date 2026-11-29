@@ -500,12 +500,16 @@
         <translation>無音區</translation>
     </message>
     <message>
-        <source>Skill materials</source>
+        <source>Weapon and skill materials</source>
         <translation>武器及技能材料</translation>
     </message>
     <message>
-        <source>Not selected</source>
-        <translation>未設定</translation>
+        <source>Run Tacet Field for this account</source>
+        <translation>為此帳號刷無音區</translation>
+    </message>
+    <message>
+        <source>Run weapon and skill materials for this account</source>
+        <translation>為此帳號刷武器及技能材料</translation>
     </message>
     <message>
         <source>Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.</source>
