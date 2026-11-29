@@ -2370,7 +2370,9 @@ class DailyWidget(MyScrollArea):
                                       paramConfig.get(paramConfig.dailyAccountTacetSuppression),
                                       paramConfig.get(paramConfig.dailyAccountForgeryChallenge),
                                       paramConfig.get(paramConfig.dailyAccountTacetDiscordNest),
-                                      paramConfig.get(paramConfig.dailyAccountDisabledSuffixes))
+                                      paramConfig.get(paramConfig.dailyAccountDisabledSuffixes),
+                                      paramConfig.get(paramConfig.dailyAccountTacetSuppressionDisabledSuffixes),
+                                      paramConfig.get(paramConfig.dailyAccountForgeryChallengeDisabledSuffixes))
         self.dailyAccountRows.setVisible(self.multiAccountCheckBox.isChecked())
         self.__updateTacetWaypointEnabled()
 
@@ -2424,7 +2426,8 @@ class DailyWidget(MyScrollArea):
     def saveDailyAccounts(self, *, require_minimum=False):
         items = (paramConfig.dailyAccountSuffixes, paramConfig.dailyAccountTacetSuppression,
                  paramConfig.dailyAccountForgeryChallenge, paramConfig.dailyAccountTacetDiscordNest,
-                 paramConfig.dailyAccountDisabledSuffixes)
+                 paramConfig.dailyAccountDisabledSuffixes, paramConfig.dailyAccountTacetSuppressionDisabledSuffixes,
+                 paramConfig.dailyAccountForgeryChallengeDisabledSuffixes)
         values = self.dailyAccountRows.configuration(require_minimum=require_minimum)
         if values == tuple(paramConfig.get(item) for item in items):
             return
@@ -2496,7 +2499,7 @@ class DailyWidget(MyScrollArea):
         self.dailyScheduleCheckBox.setChecked(False)
         self.dailyScheduleTimeEdit.setTime(QTime.fromString(DEFAULT_DAILY_SCHEDULE_TIME, "HH:mm"))
         self.multiAccountCheckBox.setChecked(False)
-        self.dailyAccountRows.restore("", {}, {}, {}, [])
+        self.dailyAccountRows.restore("", {}, {}, {}, [], [], [])
         self.saveDailyAccounts()
 
     def __onCheckboxGroupChanged(self, cb, idx, checked):
