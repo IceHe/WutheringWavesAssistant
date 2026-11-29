@@ -12,6 +12,7 @@ class DailyAccountRowsTest(unittest.TestCase):
     def test_daily_rows_use_drop_order_and_preserve_each_account_selection(self):
         from PySide6.QtCore import QPointF, QTranslator
         from PySide6.QtWidgets import QApplication, QDialog
+        from qfluentwidgets import CheckBox, SwitchButton
 
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             app = QApplication.instance() or QApplication([])
@@ -53,8 +54,11 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertEqual(first.forgery_icon.toolTip(), "武器及技能材料")
                 self.assertEqual(first.forgery.currentText(), "沿用全局")
                 self.assertEqual(first.nests.text(), "聚落：沿用全局")
-                self.assertTrue(first.enabled_checkbox.isChecked())
-                self.assertTrue(second.enabled_checkbox.isChecked())
+                self.assertIsInstance(first.enabled_switch, SwitchButton)
+                self.assertIsInstance(first.dungeon_checkbox, CheckBox)
+                self.assertIsInstance(first.forgery_checkbox, CheckBox)
+                self.assertTrue(first.enabled_switch.isChecked())
+                self.assertTrue(second.enabled_switch.isChecked())
                 self.assertTrue(first.dungeon_checkbox.isChecked())
                 self.assertTrue(first.forgery_checkbox.isChecked())
                 self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, {}, [], [], []))
@@ -97,10 +101,10 @@ class DailyAccountRowsTest(unittest.TestCase):
                 edit_nests(second, lambda dialog: dialog.checks[stagnant].click())
                 edit_nests(third, lambda dialog: dialog.skip.click())
                 selected_nests = {"6663": "All", "9892": [simulacrum, stagnant], "917A": []}
-                second.enabled_checkbox.click()
+                second.enabled_switch.indicator.click()
                 app.processEvents()
-                self.assertLess(first.handle.geometry().right(), first.enabled_checkbox.geometry().left())
-                self.assertLess(first.enabled_checkbox.geometry().right(), first.suffix.geometry().left())
+                self.assertLess(first.handle.geometry().right(), first.enabled_switch.geometry().left())
+                self.assertLess(first.enabled_switch.geometry().right(), first.suffix.geometry().left())
                 self.assertLess(first.suffix.geometry().bottom(), first.dungeon.geometry().top())
                 self.assertLess(first.remove.geometry().bottom(), first.nests.geometry().top())
                 self.assertEqual(first.dungeon.y(), first.forgery.y())
@@ -153,7 +157,7 @@ class DailyAccountRowsTest(unittest.TestCase):
                                  ("917A, 9892, 6663", {"6663": stillness, "9892": flames},
                                   selected_forgeries, selected_nests, ["9892"], ["6663"], ["9892"]))
                 row, disabled, last = editor._rows()
-                self.assertFalse(disabled.enabled_checkbox.isChecked())
+                self.assertFalse(disabled.enabled_switch.isChecked())
                 self.assertFalse(disabled.forgery_checkbox.isChecked())
                 self.assertEqual(disabled.forgery.currentData(), silent)
                 self.assertFalse(last.dungeon_checkbox.isChecked())
@@ -163,14 +167,14 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertEqual(Config.load(path).daily.accountTacetSuppressionDisabledSuffixes, [])
                 last.forgery.setCurrentIndex(0)
                 self.assertEqual(Config.load(path).daily.accountForgeryChallenge, {"9892": silent})
-                row.enabled_checkbox.click()
+                row.enabled_switch.indicator.click()
                 self.assertTrue(reopened.task.validate().success)
-                last.enabled_checkbox.click()
+                last.enabled_switch.indicator.click()
                 self.assertEqual(reopened.task.validate().message, "请至少勾选一个账号。")
-                disabled.enabled_checkbox.click()
+                disabled.enabled_switch.indicator.click()
                 self.assertTrue(reopened.task.validate().success)
-                row.enabled_checkbox.click()
-                last.enabled_checkbox.click()
+                row.enabled_switch.indicator.click()
+                last.enabled_switch.indicator.click()
                 self.assertEqual(Config.load(path).daily.accountDisabledSuffixes, [])
                 self.assertEqual([row.nests.text() for row in editor._rows()],
                                  ["聚落：跳过", "聚落：已选 2 个", "聚落：全选"])

@@ -3,7 +3,7 @@ from PySide6.QtGui import QDrag, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton,
                                QVBoxLayout, QWidget)
 from qfluentwidgets import (BodyLabel, CheckBox, ComboBox, FluentIcon, IconWidget, LineEdit, MessageBoxBase, PushButton,
-                           SimpleCardWidget, SubtitleLabel, ToolButton, TransparentToolButton)
+                           SimpleCardWidget, SubtitleLabel, SwitchButton, ToolButton, TransparentToolButton)
 
 from src.config.config import TacetNestSelection, normalize_daily_account_suffix, split_daily_account_suffixes
 
@@ -67,7 +67,8 @@ class _AccountRow(SimpleCardWidget):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.handle = _DragHandle(self)
-        self.enabled_checkbox = CheckBox(parent=self)
+        self.enabled_switch = SwitchButton(parent=self)
+        self.enabled_switch.label.hide()
         self.suffix_label = BodyLabel(self)
         self.suffix = LineEdit(self)
         self.suffix.setFixedWidth(100)
@@ -80,7 +81,7 @@ class _AccountRow(SimpleCardWidget):
         self.nests = PushButton(parent=self)
         self.nest_selection: TacetNestSelection | None = None
         self.remove = TransparentToolButton(FluentIcon.DELETE, self)
-        for checkbox in (self.enabled_checkbox, self.dungeon_checkbox, self.forgery_checkbox):
+        for checkbox in (self.dungeon_checkbox, self.forgery_checkbox):
             checkbox.setFixedWidth(24)
         for icon in (self.dungeon_icon, self.forgery_icon):
             icon.setFixedSize(16, 16)
@@ -88,7 +89,7 @@ class _AccountRow(SimpleCardWidget):
         account = QHBoxLayout()
         account.setSpacing(8)
         account.addWidget(self.handle)
-        account.addWidget(self.enabled_checkbox)
+        account.addWidget(self.enabled_switch)
         account.addWidget(self.suffix_label)
         account.addWidget(self.suffix)
         account.addStretch()
@@ -187,9 +188,9 @@ class DailyAccountRows(QWidget):
         row.handle.setAccessibleName(self.tr("Drag to reorder account"))
         row.handle.setToolTip(self.tr("Drag to reorder account"))
         enabled_label = self.tr("Run dailies for this account")
-        row.enabled_checkbox.setAccessibleName(enabled_label)
-        row.enabled_checkbox.setToolTip(enabled_label)
-        row.enabled_checkbox.setChecked(enabled)
+        row.enabled_switch.indicator.setAccessibleName(enabled_label)
+        row.enabled_switch.indicator.setToolTip(enabled_label)
+        row.enabled_switch.setChecked(enabled)
         suffix_label = self.tr("Account suffix")
         row.suffix_label.setText(suffix_label)
         row.suffix.setAccessibleName(suffix_label)
@@ -242,7 +243,7 @@ class DailyAccountRows(QWidget):
                 index = row.forgery.count() - 1
             row.forgery.setCurrentIndex(index)
         row.suffix.textChanged.connect(self.changed)
-        row.enabled_checkbox.toggled.connect(self.changed)
+        row.enabled_switch.checkedChanged.connect(self.changed)
         row.dungeon.currentIndexChanged.connect(self.changed)
         row.forgery.currentIndexChanged.connect(self.changed)
         row.remove.clicked.connect(lambda: self._remove_row(row))
@@ -316,7 +317,7 @@ class DailyAccountRows(QWidget):
             text = row.suffix.text().strip()
             dungeon = row.dungeon.currentData()
             forgery = row.forgery.currentData()
-            enabled = row.enabled_checkbox.isChecked()
+            enabled = row.enabled_switch.isChecked()
             dungeon_enabled = row.dungeon_checkbox.isChecked()
             forgery_enabled = row.forgery_checkbox.isChecked()
             if not text and dungeon is None and forgery is None and row.nest_selection is None:
