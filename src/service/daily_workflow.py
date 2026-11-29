@@ -7,7 +7,6 @@ from typing import Optional
 from src.core.color import ColorRule, Color
 from src.core.combat.combat_core import Morph
 from src.core.combat.backend import create_combat_system
-from src.core.combat.combat_system import CombatSystem
 from src.core.dungeon import Dungeon
 from src.core.enemy import Enemy, AbsorbMode
 from src.core.exceptions import AccountLoggedInElsewhere, OcrInferenceError, StopError
@@ -312,7 +311,6 @@ class TaskLocal:
 
         # 战斗
         self.members = ["unknown", None, None]
-        self.combat_system: CombatSystem = None
 
 
 class NodeName:
@@ -1333,19 +1331,20 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 今日剩余双倍奖励次数: 3/3
             # 无实际作用，仅用于页面上设置双倍次数未用完时，发送桌面通知
             result = ui.search(ctx.tr(I18nText.DoubleDropChancesToday))
-            if result and local.doubleDropForgeryChallengeFSM.status == TaskStatus.NOT_REQUIRED:
+            double_drop = local.doubleDropSimulationChallengeFSM
+            if result and double_drop.status == TaskStatus.NOT_REQUIRED:
                 logger.warning("there are double drop chances today")
-            elif local.doubleDropForgeryChallengeFSM.is_active:
-                if local.doubleDropForgeryChallengeFSM.status == TaskStatus.PENDING:
-                    local.doubleDropForgeryChallengeFSM.start()
+            elif double_drop.is_active:
+                if double_drop.status == TaskStatus.PENDING:
+                    double_drop.start()
                 if result:
                     remain, max_remain = match_remaining_attempts(result)
                     if remain is None or not max_remain:
-                        local.doubleDropForgeryChallengeFSM.fail()
+                        double_drop.fail()
                     elif remain == 0:
-                        local.doubleDropForgeryChallengeFSM.complete()
+                        double_drop.complete()
                 else:
-                    local.doubleDropForgeryChallengeFSM.complete()
+                    double_drop.complete()
 
             dungeon_desc = ctx.tr(dungeon.desc)
             challenge_itext = ctx.tr(I18nText.Challenge)
@@ -1455,7 +1454,7 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 ui.pick_up(2, 0.2).sleep(0.3)
 
                 # 打
-                combat_system = CombatSystem(ctx.control_service, ctx.img_service)
+                combat_system = _create_daily_combat_system(ctx, local)
                 combat_system.set_resonators(local.members, is_print=False)
                 combat_system.is_async = True
                 combat_system.check_boss_hp = False
@@ -1466,34 +1465,38 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 no_text_max = no_text_count
                 deadline = time.monotonic() + timeout
 
-                while ui.is_set() or time.monotonic() < deadline:
-                    if no_text_count < 0:
-                        break
-                    combat_system.start(3.5)
-                    ui.sleep(1.5)
-                    ui.snapshot()
-                    if ui.is_on_homepage():
-                        # 挑战成功
-                        if ui.search(ctx.tr(I18nText.SimulationChallengeComplete)):
+                battle_failed = False
+                try:
+                    while ui.is_set() and time.monotonic() < deadline:
+                        if no_text_count < 0:
                             break
-                        # 挑战失败
-                        if ui.search(ctx.tr(I18nText.SimulationChallengeFailed)):
-                            return _fail()
-                        # 限时击败敌人
-                        if ui.search(ctx.tr(I18nText.DefeatTheEnemiesWithinTimeLimit)):
-                            logger.debug("战斗中")
-                            no_text_count = no_text_max
-                            continue
-                        else:
-                            logger.debug(f"Text not found: {ctx.tr(I18nText.DefeatTheEnemiesWithinTimeLimit).raw}")
-                        no_text_count -= 1
+                        combat_system.start(3.5)
+                        ui.sleep(1.5)
+                        ui.snapshot()
+                        if ui.is_on_homepage():
+                            # 挑战成功
+                            if ui.search(ctx.tr(I18nText.SimulationChallengeComplete)):
+                                break
+                            # 挑战失败
+                            if ui.search(ctx.tr(I18nText.SimulationChallengeFailed)):
+                                battle_failed = True
+                                break
+                            # 限时击败敌人
+                            if ui.search(ctx.tr(I18nText.DefeatTheEnemiesWithinTimeLimit)):
+                                logger.debug("战斗中")
+                                no_text_count = no_text_max
+                                continue
+                            else:
+                                logger.debug(f"Text not found: {ctx.tr(I18nText.DefeatTheEnemiesWithinTimeLimit).raw}")
+                            no_text_count -= 1
 
-                    if page_key := GlobalPage(ctx).action(ui=ui):
-                        if page_key == GlobalPage.InternetDisconnecting:
-                            combat_system.stop(join=True)
-                            return False
-
-                combat_system.stop(join=True)
+                        if page_key := GlobalPage(ctx).action(ui=ui):
+                            if page_key == GlobalPage.InternetDisconnecting:
+                                return False
+                finally:
+                    combat_system.stop(join=True)
+                if battle_failed:
+                    return _fail()
 
                 ui.sleep(0.6).snapshot()
 
