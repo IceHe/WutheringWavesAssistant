@@ -656,27 +656,7 @@
         <translation>全选</translation>
     </message>
     <message>
-        <location filename="../../view/home/daily.py" line="193"/>
-        <source>Special Routes:</source>
-        <translation>特殊路线:</translation>
-    </message>
-    <message>
-        <location filename="../../view/home/daily.py" line="195"/>
-        <source>Rinascita - Brittle Rocks</source>
-        <translation>黎那汐塔-脆岩</translation>
-    </message>
-    <message>
-        <location filename="../../view/home/daily.py" line="196"/>
-        <source>Lahai-Roi - Cargo Trucks</source>
-        <translation>拉海洛-货车</translation>
-    </message>
-    <message>
-        <location filename="../../view/home/daily.py" line="197"/>
-        <source>Underground Vault - Precious Metals</source>
-        <translation>地下金库-贵金属</translation>
-    </message>
-    <message>
-        <location filename="../../view/home/daily.py" line="199"/>
+        <location filename="../../view/home/daily.py" line="187"/>
         <source>Additional:</source>
         <translation>附加选项:</translation>
     </message>

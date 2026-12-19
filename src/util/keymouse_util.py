@@ -48,7 +48,6 @@ KEYBOARD_VK_MAPPING: dict[str, int] = {
     "Z": 90,
     "LSHIFT": win32con.VK_LSHIFT,
     "ESC": win32con.VK_ESCAPE,
-    "TAB": win32con.VK_TAB,
     "SPACE": win32con.VK_SPACE,
     "F1": win32con.VK_F1,
     "F2": win32con.VK_F2,

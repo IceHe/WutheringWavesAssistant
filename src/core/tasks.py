@@ -187,25 +187,6 @@ class DailyTask(ProcessTask):
     def get_task(self, *args) -> Callable[..., None]:
         return daily_task
 
-    def start(self):
-        _, spec, _ = self.args
-        super().start()
-        if not hwnd_util.is_foreground_window(spec.gui_win_id):
-            return self
-        if not RuntimeConfig.format_config(spec.user_config).daily.specialRoutes:
-            return self
-
-        # The GUI owns focus when the user clicks Start. Hand it off before background input begins.
-        if not hwnd_util.allow_set_foreground_window(self._process.pid):
-            logger.debug("Could not grant foreground access to the daily task process")
-        try:
-            hwnd = hwnd_util.get_hwnd(spec.game_path, force=bool(spec.game_path))
-            if hwnd:
-                hwnd_util.set_foreground_window(hwnd)
-        except (OSError, win32gui.error):
-            logger.debug("Could not bring the game window to the foreground from the daily task launcher", exc_info=True)
-        return self
-
 
 class ExploreTask(ProcessTask):
     def get_task(self, *args) -> Callable[..., None]:
@@ -778,13 +759,12 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
         # 静音游戏
         if ctx.runtime.cfg.daily.muteGame:
             pre_task.mute_game(mute=True)
-        background_window = spec.gui_win_id is not None and not cfg.specialRoutes
-        if background_window:
-            original_x, original_y = keymouse_util.get_mouse_position()
+        # 1. 先获取当前鼠标位置
+        original_x, original_y = keymouse_util.get_mouse_position()
 
         ctx.control_service.activate()
 
-        if background_window:
+        if spec.gui_win_id is not None:
             # 3. 取消游戏窗口的置顶状态
             hwnd_util.set_window_not_topmost(ctx.window_service.window)
             # 2. 释放鼠标限制（如果有）
@@ -797,8 +777,7 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
         time.sleep(0.2)
         logger.debug(spec.game_path)
         create_parent_monitor(event, spec.leader_pid)
-        if not cfg.specialRoutes:
-            create_mouse_reset_monitor(event, spec, ipc, **kwargs)
+        create_mouse_reset_monitor(event, spec, ipc, **kwargs)
 
         try:
             if suffixes:

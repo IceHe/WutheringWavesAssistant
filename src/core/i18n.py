@@ -350,7 +350,6 @@ class I18nText:
     RoyaFrostlands = "RoyaFrostlands"
     LahaiRoi = "LahaiRoi"
     Rinascita = "Rinascita"
-    Ragunna = "Ragunna"
     TheBlackShores = "TheBlackShores"
     Huanglong = "Huanglong"
     Jinzhou = "Jinzhou"
@@ -1803,10 +1802,6 @@ I18N_TEXT = {
     I18nText.Rinascita: {
         Language.ZH: RegexStr(r"^黎那汐塔$", raw="黎那汐塔"),
         Language.EN: RegexStr(flex_ws(r"^Rinascita$"), raw="Rinascita"),
-    },
-    I18nText.Ragunna: {
-        Language.ZH: RegexStr(r"^拉古那$", raw="拉古那"),
-        Language.EN: RegexStr(r"^Ragunna$", raw="Ragunna"),
     },
     I18nText.RoyaFrostlands: {
         Language.ZH: RegexStr(r"^罗伊冰原$", raw="罗伊冰原"),

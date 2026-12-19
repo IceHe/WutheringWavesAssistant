@@ -17,7 +17,6 @@ from qfluentwidgets import (FluentIcon as FIF, OptionsSettingCard, SwitchSetting
                             TransparentTogglePushButton, PrimarySplitToolButton, TransparentToggleToolButton,
                             TransparentToolButton, TimeEdit)
 
-from src.config.config import SpecialRoute
 from src.core.i18n import I18nText
 from src.core.resonator import Resonator
 from src.core.resource import Resource, Icon as ResourceIcon
@@ -191,12 +190,6 @@ class DailyWidget(MyScrollArea):
         self.waveplateLabel = QLabel(self.tr("Waveplates:"), self.container)
         self.nestLabel = QLabel(self.tr("Nest:"), self.container)
         self.claimRewardsLabel = QLabel(self.tr("Claim Rewards:"), self.container)
-        self.specialRoutesLabel = QLabel(self.tr("Special Routes:"), self.container)
-        self.specialRouteCheckBoxes = {
-            SpecialRoute.BRITTLE_ROCKS: CheckBox(self.tr("Rinascita - Brittle Rocks"), self.container),
-            SpecialRoute.CARGO_TRUCKS: CheckBox(self.tr("Lahai-Roi - Cargo Trucks"), self.container),
-            SpecialRoute.PRECIOUS_METALS: CheckBox(self.tr("Underground Vault - Precious Metals"), self.container),
-        }
         self.additionalLabel = QLabel(self.tr("Additional:"), self.container)
 
         self.upLabels = []
@@ -2156,8 +2149,6 @@ class DailyWidget(MyScrollArea):
         self.__initLayout()
         self.__connectSignalToSlot()
         self.__loadConfig()
-        for check_box in self.specialRouteCheckBoxes.values():
-            check_box.toggled.connect(self.__saveSpecialRoutes)
 
     def __initLayout(self):
         self.contentBottomLayout.addWidget(self.resetButton)
@@ -2255,12 +2246,6 @@ class DailyWidget(MyScrollArea):
         self.gridLayout.addWidget(self.pioneerPodcastCheckBox, row, 1)
         self.gridLayout.addWidget(self.pioneerPodcastComboBox, row, 2)
         # self.gridLayout.addWidget(self.pioneerPodcastSettingButton, row, 2)
-
-        row += 1
-        self.gridLayout.addWidget(self.specialRoutesLabel, row, 0, 1, 2)
-        for check_box in self.specialRouteCheckBoxes.values():
-            row += 1
-            self.gridLayout.addWidget(check_box, row, 1, 1, 2, Qt.AlignLeft)
 
         row += 1
         self.gridLayout.addWidget(self.additionalLabel, row, 0, 1, 2)
@@ -2373,9 +2358,6 @@ class DailyWidget(MyScrollArea):
         self.activityCheckBox.setChecked(paramConfig.get(paramConfig.activityOpen))
         self.mailCheckBox.setChecked(paramConfig.get(paramConfig.mailOpen))
         self.pioneerPodcastCheckBox.setChecked(paramConfig.get(paramConfig.pioneerPodcastOpen))
-        selected_routes = paramConfig.get(paramConfig.specialRoutes) or []
-        for route, check_box in self.specialRouteCheckBoxes.items():
-            check_box.setChecked(route.value in selected_routes)
         self.startGameCheckBox.setChecked(paramConfig.get(paramConfig.startGame))
         self.muteGameCheckBox.setChecked(paramConfig.get(paramConfig.muteGame))
         self.unmuteGameCheckBox.setChecked(paramConfig.get(paramConfig.unmuteGame))
@@ -2509,9 +2491,6 @@ class DailyWidget(MyScrollArea):
         self.pioneerPodcastComboBox.setCurrentIndex(0)
         self.pioneerPodcastCheckBox.setChecked(False)
 
-        for check_box in self.specialRouteCheckBoxes.values():
-            check_box.setChecked(False)
-
         self.startGameCheckBox.setChecked(True)
         self.muteGameCheckBox.setChecked(False)
         self.unmuteGameCheckBox.setChecked(False)
@@ -2522,11 +2501,6 @@ class DailyWidget(MyScrollArea):
         self.multiAccountCheckBox.setChecked(False)
         self.dailyAccountRows.restore("", {}, {}, {}, [], [], [])
         self.saveDailyAccounts()
-
-    def __saveSpecialRoutes(self):
-        paramConfig.set(paramConfig.specialRoutes, [
-            route.value for route, check_box in self.specialRouteCheckBoxes.items() if check_box.isChecked()
-        ])
 
     def __onCheckboxGroupChanged(self, cb, idx, checked):
         # logger.info(f"onCheckboxGroupChanged: {cb.text()} {checked}")

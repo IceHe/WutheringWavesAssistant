@@ -4,7 +4,6 @@ import re
 import time
 from typing import Optional
 
-from src.config.config import SpecialRoute
 from src.core.color import ColorRule, Color
 from src.core.combat.combat_core import Morph
 from src.core.combat.backend import create_combat_system
@@ -25,7 +24,6 @@ from src.service.common_workflow import (
     object_detection, search_icon_guidebook, AsyncPickup, RoiEx, Slider, is_white_text, ObjectDetector,
 )
 from src.service.tacet_rewards import TACET_CLAIM_BUTTONS, claim_tacet_double_reward, open_tacet_reward_dialog
-from src.service.special_routes import SpecialRoutes
 from src.util import img_util
 from src.util.img_sift_util import SIFTFeatureMatcher
 from src.util.img_tile_util import TileGrid
@@ -292,14 +290,12 @@ class TaskLocal:
         self.teamFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.Team)
         self.mailFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.Mail)
         self.pioneerPodcastFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.PioneerPodcast)
-        self.specialRoutes = {route: TaskFSM(name=route.value) for route in SpecialRoute}
 
         self.rootFSM: TaskFSMGroup = TaskFSMGroup(
             self.guidebookFSM,
             self.teamFSM,
             self.mailFSM,
             self.pioneerPodcastFSM,
-            *self.specialRoutes.values(),
             name="Root"
         )
 
@@ -327,7 +323,6 @@ class NodeName:
     doGuidebook = "doGuidebook"
     doMail = "doMail"
     doPioneerPodcast = "doPioneerPodcast"
-    doSpecialRoute = "doSpecialRoute"
 
     # doTeam
     doTravelToResonanceNexus = "doTravelToResonanceNexus"
@@ -407,30 +402,10 @@ def rootDispatcher(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[str
         return I18nText.Mail
     if local.pioneerPodcastFSM.is_active:
         return I18nText.TerminalPioneerPodcast
-    if any(fsm.is_active for fsm in local.specialRoutes.values()):
-        return NodeName.doSpecialRoute
 
     if local.rootFSM.is_active:
         logger.warning("Unexpected root state")
     return None
-
-
-@node(NodeName.doSpecialRoute)
-def doSpecialRoute(ctx: NodeContext, local: TaskLocal, **kwargs) -> str:
-    route, fsm = next((route, fsm) for route, fsm in local.specialRoutes.items() if fsm.is_active)
-    fsm.start()
-    try:
-        completed = SpecialRoutes(ctx).execute(route)
-    except (StopError, KeyboardInterrupt, AccountLoggedInElsewhere):
-        raise
-    except Exception:
-        logger.exception("Special route failed: %s", route.value)
-        completed = False
-    if completed:
-        fsm.complete()
-    else:
-        fsm.fail()
-    return NodeName.globalDispatcher if local.rootFSM.is_active else NodeName.endNode
 
 
 @node(NodeName.doTravelToResonanceNexus)
@@ -3266,8 +3241,6 @@ class DailyWorkflow(AbstractWorkflow):
         self.local.guidebookFSM.set_enabled(True)
         self.local.mailFSM.set_enabled(cfg.mailOpen)
         self.local.pioneerPodcastFSM.set_enabled(cfg.pioneerPodcastOpen)
-        for route, fsm in self.local.specialRoutes.items():
-            fsm.set_enabled(route in cfg.specialRoutes)
 
         # ------- Guidebook -------
         self.local.activityFSM.set_enabled(True)
@@ -3383,7 +3356,6 @@ class DailyWorkflow(AbstractWorkflow):
             .on(I18nText.Guidebook).to(NodeName.doGuidebook)
             .on(I18nText.Mail).to(NodeName.doMail)
             .on(I18nText.TerminalPioneerPodcast).to(NodeName.doPioneerPodcast)
-            .on(NodeName.doSpecialRoute).to(NodeName.doSpecialRoute)
             .always().to(NodeName.endNode)
         )
 
@@ -3443,10 +3415,5 @@ class DailyWorkflow(AbstractWorkflow):
 
         self.engine.source(NodeName.doMail).always().to(NodeName.globalDispatcher)
         self.engine.source(NodeName.doPioneerPodcast).always().to(NodeName.globalDispatcher)
-        (
-            self.engine.source(NodeName.doSpecialRoute)
-            .on(NodeName.endNode).to(NodeName.endNode)
-            .always().to(NodeName.globalDispatcher)
-        )
 
         self.engine.exception(NodeName.endNode)
