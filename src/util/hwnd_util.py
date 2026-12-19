@@ -554,6 +554,10 @@ def set_foreground_window(hwnd):
     win32gui.SetForegroundWindow(hwnd)
 
 
+def allow_set_foreground_window(pid: int) -> bool:
+    return bool(windll.user32.AllowSetForegroundWindow(pid))
+
+
 def is_foreground_window(hwnd):
     """判断窗口是否为前台窗口"""
     if hwnd is None:

@@ -204,6 +204,7 @@ class ParamConfig(QConfig):
     mailOpen = ConfigItem("Daily", "MailOpen", False, BoolValidator())
     pioneerPodcast = ConfigItem("Daily", "PioneerPodcast", "Auto")
     pioneerPodcastOpen = ConfigItem("Daily", "PioneerPodcastOpen", False, BoolValidator())
+    specialRoutes = ConfigItem("Daily", "SpecialRoutes", [])
     startGame = ConfigItem("Daily", "StartGame", True, BoolValidator())
     muteGame = ConfigItem("Daily", "MuteGame", False, BoolValidator())
     unmuteGame = ConfigItem("Daily", "UnmuteGame", False, BoolValidator())

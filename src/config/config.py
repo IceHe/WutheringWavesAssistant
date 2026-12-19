@@ -88,6 +88,12 @@ class BossConfig(ConfigBase):
 TacetNestSelection = Literal["All"] | list[str]
 
 
+class SpecialRoute(StrEnum):
+    BRITTLE_ROCKS = "BrittleRocks"
+    CARGO_TRUCKS = "CargoTrucks"
+    PRECIOUS_METALS = "PreciousMetals"
+
+
 class DailyConfig(ConfigBase):
     weeklyChallenge: str | None = None
     weeklyChallengeOpen: bool | None = None
@@ -111,6 +117,7 @@ class DailyConfig(ConfigBase):
     mailOpen: bool | None = None
     pioneerPodcast: str | None = None
     pioneerPodcastOpen: bool | None = None
+    specialRoutes: list[SpecialRoute] = Field(default_factory=list)
     startGame: bool | None = None
     muteGame: bool | None = None
     unmuteGame: bool | None = None

@@ -95,6 +95,7 @@ class DailyRuntimeConfig:
         self.mailOpen: bool = bool(cfg.mailOpen)
         self.pioneerPodcast: bool = bool(cfg.pioneerPodcast)
         self.pioneerPodcastOpen: bool = bool(cfg.pioneerPodcastOpen)
+        self.specialRoutes = frozenset(cfg.specialRoutes)
         self.startGame: bool = cfg.startGame is None or bool(cfg.startGame)
         self.muteGame: bool = bool(cfg.muteGame)
         self.unmuteGame: bool = bool(cfg.unmuteGame)
