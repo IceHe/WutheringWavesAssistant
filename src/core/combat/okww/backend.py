@@ -10,7 +10,7 @@ from src.core.exceptions import StopError
 
 from .post_message import PostMessageCombatInput
 from .rotation import NotInCombatException
-from .runtime import CombatRuntime
+from .runtime import CombatPartyHudUnavailable, CombatRuntime
 from .vision import template_index
 
 logger = logging.getLogger(__name__)
@@ -158,21 +158,37 @@ class OKWWCombatSystem:
         runtime.reset_session()
         runtime.hints = hints
         armed = False
+        using_basic_attacks = False
         while True:
             runtime.auto_pickup = self.auto_pickup
             runtime.check_boss_hp = self.check_boss_hp
             runtime.next_frame()
             if not runtime.load_chars():
+                if self._open_world and not self.combat_check_suspended and runtime.has_locked_combat_hud():
+                    if not using_basic_attacks:
+                        logger.info("OKWW using basic attacks while reading the party HUD")
+                        using_basic_attacks = True
+                    runtime.click()
                 runtime._wait(0.15)
                 continue
+            if using_basic_attacks:
+                logger.info("OKWW party HUD recovered, resuming character rotation")
+                using_basic_attacks = False
             runtime.check_combat(fresh=False)
             if not armed:
                 self._checkpoint()
                 if reset_camera and (not self._open_world or not runtime.has_target()):
                     runtime.click(key="middle")
                 armed = True
-            runtime.get_current_char().perform()
-            runtime.release_inputs()
+            try:
+                runtime.get_current_char().perform()
+            except CombatPartyHudUnavailable:
+                if not self._open_world or not runtime.has_locked_combat_hud():
+                    raise
+                # Unwind the character action and recheck a fresh frame before sending any input.
+                continue
+            finally:
+                runtime.release_inputs()
             runtime.pickup_if_enabled()
 
     def is_boss_health_bar_exist(self, img=None):

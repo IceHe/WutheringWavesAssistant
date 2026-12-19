@@ -34,6 +34,17 @@ def runtime_for(frame):
     return runtime
 
 
+def locked_replay(*, party_visible=True):
+    frame = replay("all_cd_1080p")
+    vision = runtime_for(frame)
+    target = vision.get_feature_by_name(vision.get_target_names()[0])
+    target.box.crop_frame(frame)[:] = target.mat
+    if not party_visible:
+        for i in range(1, 4):
+            vision.get_box_by_name(f"char_{i}_text").scale(2).crop_frame(frame)[:] = 0
+    return frame
+
+
 class RecognitionTest(unittest.TestCase):
     def test_all_builtin_characters_and_portraits(self):
         runtime = runtime_for(replay())
@@ -239,6 +250,59 @@ class CombatLifecycleTest(unittest.TestCase):
         backend.start(0.2)
         self.assertTrue(backend.is_paused)
         self.assertEqual(control.mock_calls, [])
+
+    @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
+    def test_open_world_attacks_only_with_lock_and_skill_hud_until_party_returns(self, post):
+        party_missing = locked_replay(party_visible=False)
+        vision = runtime_for(party_missing)
+        target = vision.get_feature_by_name(vision.get_target_names()[0])
+        lock_only = np.zeros_like(party_missing)
+        target.box.crop_frame(lock_only)[:] = target.mat
+        unlocked = party_missing.copy()
+        target.box.crop_frame(unlocked)[:] = 0
+        images = Mock(screenshot=Mock(side_effect=[lock_only, party_missing, unlocked, locked_replay()]))
+        window = SimpleNamespace(window=42, is_foreground_window=lambda: True)
+        backend = OKWWCombatSystem(Mock(), images, window, None, None, open_world=True)
+        backend.set_resonators(("Iuno", "Rover", "Shorekeeper"))
+
+        attacked_at = []
+
+        def record_attack(hwnd, message, wparam, lparam):
+            if message == win32con.WM_LBUTTONDOWN:
+                attacked_at.append(images.screenshot.call_count)
+
+        post.side_effect = record_attack
+        with patch.object(BaseChar, "perform", side_effect=StopError) as perform:
+            backend.start(3)
+
+        self.assertEqual(attacked_at, [2])
+        self.assertEqual(images.screenshot.call_count, 4)
+        perform.assert_called_once()
+
+    @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
+    def test_open_world_releases_interrupted_rotation_and_resumes_when_party_returns(self, post):
+        party = locked_replay()
+        party_missing = locked_replay(party_visible=False)
+        images = Mock(screenshot=Mock(side_effect=[party, party_missing, party_missing, party]))
+        window = SimpleNamespace(window=42, is_foreground_window=lambda: True)
+        backend = OKWWCombatSystem(Mock(), images, window, None, None, open_world=True)
+        backend.set_resonators(("Iuno", "Rover", "Shorekeeper"))
+        runtime = backend._runtime
+
+        def perform(character):
+            if images.screenshot.call_count == 1:
+                runtime.send_key_down("E")
+                runtime._last_team -= 2
+                runtime.check_combat()
+            raise StopError()
+
+        with patch.object(BaseChar, "perform", autospec=True, side_effect=perform) as rotation:
+            backend.start(3)
+
+        self.assertEqual(rotation.call_count, 2)
+        self.assertIs(rotation.call_args_list[0].args[0], rotation.call_args_list[1].args[0])
+        messages = [args[1] for args, _ in post.call_args_list]
+        self.assertLess(messages.index(win32con.WM_KEYUP), messages.index(win32con.WM_LBUTTONDOWN))
 
     @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
     def test_short_focus_loss_releases_held_input_then_rechecks_party(self, post):

@@ -10,7 +10,7 @@ import numpy as np
 
 from src.core.geometry import BBox
 
-from .compat import binarize_for_matching, color_range_to_bound, isolate_gua_strokes
+from .compat import binarize_for_matching, color_range_to_bound, isolate_gua_strokes, text_white_color
 
 _TEMPLATE_NAME = re.compile(r"^(.+)_(\d+)x(\d+)_(\d+)_(\d+)$")
 _TEMPLATE_ROOT = Path(__file__).with_name("templates")
@@ -114,6 +114,13 @@ class Vision:
             if match := self.find_best_match_in_box(region, (target, no_target), threshold=0.6):
                 return match.name == target
         return False
+
+    def has_locked_combat_hud(self):
+        # Use the skill row when the party markers and the top-row icons are hidden.
+        # Bright cooldown text also counts, so all skills may be on cooldown.
+        return (any(self.calculate_color_percentage(text_white_color, box) >= 0.01
+                    for box in ("box_resonance", "box_echo", "box_liberation"))
+                and self.has_target())
 
     @property
     def screen_width(self):

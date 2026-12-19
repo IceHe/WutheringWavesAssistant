@@ -45,6 +45,10 @@ def _build_aliases():
 _ALIASES = _build_aliases()
 
 
+class CombatPartyHudUnavailable(NotInCombatException):
+    """The active character could no longer be read from the party HUD."""
+
+
 class CombatRuntime(Rotation, Vision, CombatInput):
     debug = False
     name = "WWA OKWW Combat"
@@ -213,7 +217,7 @@ class CombatRuntime(Rotation, Vision, CombatInput):
             return
         now = time.monotonic()
         if not self.in_team()[0] and self._last_team and now - self._last_team > 1.5:
-            self.raise_not_in_combat("Combat party HUD disappeared")
+            raise CombatPartyHudUnavailable("Combat party HUD disappeared")
         if self.check_boss_hp:
             if BaseResonator.is_boss_health_bar_exist(self.frame) or self.has_target():
                 self._combat_seen = now

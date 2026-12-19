@@ -35,6 +35,8 @@ class ExploreCombatDetector(Vision):
 
     def okww_cues(self, frame, *, world_hud, fighting):
         if not self._has_combat_hud(frame, world_hud):
+            if frame is not None and frame.size and self.has_locked_combat_hud():
+                return CombatCues(True, locked=True)
             return CombatCues(False)
         if self.has_target():
             return CombatCues(True, locked=True)

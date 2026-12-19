@@ -12,7 +12,7 @@ from src.service.explore_combat import (
     CombatCues, Encounter, ExploreCombatDetector, ExploreCombatFrames, OKWWTargetRecovery,
 )
 from src.service.explore_workflow import ExploreWorkflow
-from tests.core.okww_combat_test import replay
+from tests.core.okww_combat_test import locked_replay, replay
 
 
 class ExploreCombatDetectionTest(unittest.TestCase):
@@ -24,6 +24,12 @@ class ExploreCombatDetectionTest(unittest.TestCase):
         feature = detector.get_feature_by_name("has_target_169")
         feature.box.crop_frame(frame)[:] = feature.mat
         self.assertTrue(detector.detects_combat(frame, world_hud=False))
+
+    def test_okww_keeps_locked_combat_with_only_skill_hud_visible(self):
+        detector = ExploreCombatDetector()
+        frame = locked_replay(party_visible=False)
+        self.assertEqual(detector.okww_cues(frame, world_hud=False, fighting=True), CombatCues(True, locked=True))
+        self.assertEqual(detector.okww_cues(None, world_hud=False, fighting=True), CombatCues(False))
 
     def test_unlocked_enemy_bar_requires_gameplay_hud(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
