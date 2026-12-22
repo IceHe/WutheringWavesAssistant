@@ -1,6 +1,6 @@
 import logging
 
-from src.core.contexts import Context
+from src.core.workflow import NodeContext
 from src.service.control_service import Win32ControlServiceImpl
 from src.service.window_service import HwndServiceImpl
 from src.util import hwnd_util, keymouse_util
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 def test_controls():
     logger.debug("\n")
     # hwnd = hwnd_util.get_hwnd()
-    context = Context()
+    context = NodeContext()
     # context = None
     window_service = HwndServiceImpl(context)
     hwnd = window_service.window

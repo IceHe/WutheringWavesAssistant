@@ -22,6 +22,7 @@ from src.service.common_workflow import (
     absorb_around_variant_blind, move_and_scan_dialogue, match_remaining_attempts, linear_spacing,
     query_waveplate_guidebook, query_waveplate_claim_rewards,
     object_detection, search_icon_guidebook, AsyncPickup, RoiEx, Slider, is_white_text, ObjectDetector,
+    search_icon_terminal_bottom_toolbar,
 )
 from src.service.tacet_rewards import TACET_CLAIM_BUTTONS, claim_tacet_double_reward, open_tacet_reward_dialog
 from src.util import img_util
@@ -39,6 +40,11 @@ class TaskLocal:
         self.account_forgery_claims = 0
         self.combat_system = None
         ### ------- Guidebook MaterialCollection ForgeryChallenge -------
+        self.midnightReminiscenceFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightReminiscence, count=6)
+        self.midnightTempestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightTempest, count=6)
+        self.midnightPlumeFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightPlume, count=6)
+        self.midnightDetonationFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightDetonation, count=6)
+        self.midnightMurmurFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightMurmur, count=6)
         self.wingfallChasmFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.WingfallChasm, count=6)
         self.silentChasmFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.SilentChasm, count=6)
         self.splitChasmFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.SplitChasm, count=6)
@@ -67,6 +73,8 @@ class TaskLocal:
 
         ### ------- Guidebook MaterialCollection BossChallenge -------
         # 连战掉落的声骸可能挡住领取奖励，增加离开重试次数，减少副本内重新挑战次数
+        self.enemyPolemosFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyPolemos, count=6)
+        self.enemyCetoFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyCeto, count=6)
         self.enemyCalamityEffigyFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyCalamityEffigy, count=6)
         self.enemyMyriadSnareRustfireChassisFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyMyriadSnareRustfireChassis, count=6)
         self.enemyNightmareAdamSmasherFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyNightmareAdamSmasher, count=6)
@@ -92,6 +100,7 @@ class TaskLocal:
         self.enemyLampylumenMyriadFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.EnemyLampylumenMyriad, count=6)
 
         ### ------- Guidebook MaterialCollection TacetSuppression -------
+        self.tacetFieldTheLawlessZoneFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.TacetFieldTheLawlessZone)
         self.tacetFieldHeartOfStillnessFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.TacetFieldHeartOfStillness)
         self.tacetFieldHeartOfFlamesFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.TacetFieldHeartOfFlames)
         self.westernFangPeaksTacetFieldFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.WesternFangPeaksTacetField)
@@ -115,6 +124,7 @@ class TaskLocal:
         self.tacetFieldDimForestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.TacetFieldDimForest)
 
         ### ------- Guidebook MaterialCollection WeeklyChallenge -------
+        self.anchorThatDefinesTheEraFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.AnchorThatDefinesTheEra, count=6)
         self.ordinanceOfTheInevitableFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.OrdinanceOfTheInevitable, count=6)
         self.courtOfShackledSoulsFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.CourtOfShackledSouls, count=6)
         self.seedOfIllusoryOriginFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.SeedOfIllusoryOrigin, count=6)
@@ -135,6 +145,7 @@ class TaskLocal:
         self.fallenGraveNightmareNestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.FallenGraveNightmareNest)
 
         ### ------- Guidebook MaterialCollection TacetDiscordNest -------
+        self.dustPlainsTacetDiscordNestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.DustPlainsTacetDiscordNest)
         self.simulacrumNexusTacetDiscordNestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.SimulacrumNexusTacetDiscordNest)
         self.southernYuanHillsTacetDiscordNestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.SouthernYuanHillsTacetDiscordNest)
         self.starblindCrashsiteTacetDiscordNestFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.StarblindCrashsiteTacetDiscordNest)
@@ -147,6 +158,11 @@ class TaskLocal:
 
         ## ------- Guidebook MaterialCollection -------
         self.forgeryChallengeFSM: TaskFSMGroup = TaskFSMGroup(
+            self.midnightReminiscenceFSM,
+            self.midnightTempestFSM,
+            self.midnightPlumeFSM,
+            self.midnightDetonationFSM,
+            self.midnightMurmurFSM,
             self.wingfallChasmFSM,
             self.silentChasmFSM,
             self.splitChasmFSM,
@@ -176,6 +192,8 @@ class TaskLocal:
             name=I18nText.SimulationChallenge
         )
         self.bossChallengeFSM: TaskFSMGroup = TaskFSMGroup(
+            self.enemyPolemosFSM,
+            self.enemyCetoFSM,
             self.enemyCalamityEffigyFSM,
             self.enemyMyriadSnareRustfireChassisFSM,
             self.enemyNightmareAdamSmasherFSM,
@@ -202,6 +220,7 @@ class TaskLocal:
             name=I18nText.BossChallenge
         )
         self.tacetSuppressionFSM: TaskFSMGroup = TaskFSMGroup(
+            self.tacetFieldTheLawlessZoneFSM,
             self.tacetFieldHeartOfStillnessFSM,
             self.tacetFieldHeartOfFlamesFSM,
             self.westernFangPeaksTacetFieldFSM,
@@ -226,6 +245,7 @@ class TaskLocal:
             name=I18nText.TacetSuppression
         )
         self.weeklyChallengeFSM: TaskFSMGroup = TaskFSMGroup(
+            self.anchorThatDefinesTheEraFSM,
             self.ordinanceOfTheInevitableFSM,
             self.courtOfShackledSoulsFSM,
             self.seedOfIllusoryOriginFSM,
@@ -248,6 +268,7 @@ class TaskLocal:
             name=I18nText.NightmarePurification
         )
         self.tacetDiscordNestFSM: TaskFSMGroup = TaskFSMGroup(
+            self.dustPlainsTacetDiscordNestFSM,
             self.simulacrumNexusTacetDiscordNestFSM,
             self.southernYuanHillsTacetDiscordNestFSM,
             self.starblindCrashsiteTacetDiscordNestFSM,
@@ -2592,6 +2613,12 @@ def doNightmarePurification(ctx: NodeContext, local: TaskLocal, **kwargs) -> boo
                     pass
                 logger.info(f"{fsm.name}: {match.group(0)}")
 
+                # 检查是否解锁
+                if challenge_text and not re.search(ctx.tr(I18nText.Challenge), challenge_text.text, re.I):
+                    logger.warning(f"Unlock dungeon: {dungeon_name.raw}")
+                    fsm.complete()
+                    break
+
                 # 点击直接挑战
                 ui.sleep(0.2)
                 for _ in range(2):
@@ -2681,7 +2708,7 @@ def doNightmarePurification(ctx: NodeContext, local: TaskLocal, **kwargs) -> boo
                     absorbed = ObjectDetector(ctx).try_pickup()
                 if not absorbed:
                     absorbed = ObjectDetector(ctx).absorb_echoes(
-                        timeout=40, enemy=Enemy.ImpermanenceHeron, confidence=0.4, absorb_mode=AbsorbMode.OD)
+                        timeout=50, enemy=Enemy.ImpermanenceHeron, confidence=0.4, absorb_mode=AbsorbMode.OD)
                     logger.debug(f"NightmarePurification absorbed: {absorbed}")
                 # 防漏
                 absorb_around_variant_blind(ctx)
@@ -2746,7 +2773,6 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     nest_tab = ctx.tr(I18nText.TacetDiscordNest)
     nest_filter = ctx.tr(I18nText.SonataSetFilter)
     nest_titles = ctx.tr(I18nText.TacetDiscordNestTacetDiscordNest)
-    destination_actions = ctx.tr([I18nText.FastTravel, I18nText.EnableNavigation, I18nText.Track])
 
     def nest_list_visible():
         return bool(ui.search(nest_filter, roiex.guidebook_content)
@@ -2762,7 +2788,8 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
     def destination_visible():
         ui.snapshot()
-        return not ui.search(nest_tab, roiex.guidebook_menu) and bool(ui.search(destination_actions))
+        return bool(ui.click_text(ctx.tr(I18nText.StartChallenge), pk=PointKind.NEAR,
+                                  delay=0.3, times=3, interval=0.2))
 
     if not ui.wait().until(open_nest_tab):
         logger.warning("Tacet Discord Nest guidebook tab did not open")
@@ -2770,7 +2797,7 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         return False
 
     ui.sleep(0.3)
-    scan_points = (None, *Slider.points(ui.grap()))
+    scan_points = (None, *Slider.points(ui.grap(), rate=0.3))
 
     # fsm的name = 副本id
     for fsm in local.tacetDiscordNestFSM.children:
@@ -2797,6 +2824,8 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 return True
             return False
 
+        combat_system = None
+        combat_stopped = False
         try:
             # 滑动寻找入口
             is_start_challenge = False
@@ -2815,6 +2844,10 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 if button is None:
                     continue
 
+                if not re.search(ctx.tr(I18nText.Challenge), button.text, re.I):
+                    logger.warning("Unlock dungeon: %s", dungeon_name.raw)
+                    fsm.complete()
+                    break
                 if progress is None:
                     logger.info("Progress unreadable for %s, checking the nest in game", dungeon_name.raw)
                 for _ in range(2):
@@ -2841,210 +2874,115 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 logger.warning(f"Dungeon not found: {dungeon_name.raw}")
                 return _fail()
 
-            # 检查副本未解锁
-            if ui.search(ctx.tr([I18nText.EnableNavigation, I18nText.Track])):
-                logger.warning(f"Unlock dungeon: {dungeon_name.raw}")
-                fsm.complete()
-                return True
-
-            # 点击快速旅行
-            ui.click_text(ctx.tr(I18nText.FastTravel), delay=0.2, pk=PointKind.NEAR, times=2, interval=0.3)
-
             if ui.sleep(2).wait_back_home():
                 ui.sleep(1.0)
             else:
                 return False
 
-            # 前往战斗区域
-            combat_system = create_combat_system(ctx, ctx.control_service, ctx.img_service)
+            # 开始战斗
+            combat_system = _create_daily_combat_system(ctx, local)
             combat_system.set_resonators(local.members, is_print=False)
-            combat_system.exit_special_state(Morph.Forced)
-            ui.move(dungeon.routes).sleep(0.3)
+            combat_system.is_async = True
+            combat_system.check_boss_hp = False
+            combat_system.auto_pickup = False
 
-            if dungeon.id == I18nText.SimulacrumNexusTacetDiscordNest:
-                # 梦枢天罗
-                # 00 10
-                # 01 11
-                grid = TileGrid()
-                grid.add_tile(0, 0, img_util.read_img(
-                    Resource.Map.Huanglong.Mengzhou.SimulacrumNexusOfMengzhou / "912_0_1.png"))
-                grid.add_tile(1, 0, img_util.read_img(
-                    Resource.Map.Huanglong.Mengzhou.SimulacrumNexusOfMengzhou / "912_1_1.png"))
-                composite = grid.composite_region(min_x=0, min_y=0, max_x=1, max_y=0)
-                tmpl_name = str(int(time.monotonic()))
-                tmpl_img = composite.image
-                matcher = SIFTFeatureMatcher()
-                feature_data = matcher.build_feature_data(tmpl_name, tmpl_img)
-                point = Point(1024 + 7, 489)
-            elif dungeon.id == I18nText.SouthernYuanHillsTacetDiscordNest:
-                # 落渊南丘
-                tmpl_name = "8_-7_1.png"
-                tmpl_img = img_util.read_img(Resource.Map.Huanglong.Mengzhou.ROOT / "8_-7_1.png")
-                matcher = SIFTFeatureMatcher()
-                feature_data = matcher.build_feature_data(tmpl_name, tmpl_img)
-                point = Point(135, 900)
-            elif dungeon.id == I18nText.StarblindCrashsiteTacetDiscordNest:
-                # 盲望之塌
-                tmpl_name = "8_-2_8.png"
-                tmpl_img = img_util.read_img(Resource.Map.RoyaFrostlands.FrostlandsSurface / "8_-2_8.png")
-                matcher = SIFTFeatureMatcher()
-                feature_data = matcher.build_feature_data(tmpl_name, tmpl_img)
-                point = Point(301, 194)
-            elif dungeon.id == I18nText.RebirthUplandsTacetDiscordNest:
-                # 复生丘原
-                tmpl_name = "906_-1_7.png"
-                tmpl_img = img_util.read_img(Resource.Map.RoyaFrostlands.LahaiRoi / "906_-1_7.png")
-                matcher = SIFTFeatureMatcher()
-                feature_data = matcher.build_feature_data(tmpl_name, tmpl_img)
-                point = Point(38, 335)
-            elif dungeon.id == I18nText.StagnantRunTacetDiscordNest:
-                # 陷足流川
-                tmpl_name = "906_0_6.png"
-                tmpl_img = img_util.read_img(Resource.Map.RoyaFrostlands.LahaiRoi / "906_0_6.png")
-                matcher = SIFTFeatureMatcher()
-                feature_data = matcher.build_feature_data(tmpl_name, tmpl_img)
-                point = Point(240, 138)
-            else:
-                raise NotImplementedError()
+            timeout = 10 * 60
+            deadline = time.monotonic() + timeout
+            no_text_max = 3
+            no_text_count = no_text_max
 
-            # TODO 封装
-            def _map_fast_travel() -> bool:
-                if not ui.is_on_homepage():
-                    return False
-                ctx.control_service.map()
-                if not ui.sleep(0.5).wait().until(lambda: ui.snapshot().search(ctx.tr(I18nText.SwitchMap))):
-                    ui.esc().sleep(1)
-                    return False
-                scene_img = ui.sleep(0.3).grap()
-                result = matcher.match(scene_img, feature_data)
-                if result is None:
-                    logger.warning("Feature match failed")
-                    ui.esc().sleep(1)
-                    return False
-
-                scene_point = matcher.feature_to_scene(result, (float(point.x), float(point.y)))
-                x = int(scene_point[0])
-                y = int(scene_point[1])
-                logger.debug(f"模板点 {point} 映射到场景坐标: ({scene_point[0]:.1f}, {scene_point[1]:.1f})")
-                ui.click(x, y)
-                if not ui.sleep(0.5).wait().until(
-                        lambda: ui.snapshot().click_text(
-                            ctx.tr(I18nText.FastTravel), delay=0.3, times=2, interval=0.2)):
-                    scene_img = ui.sleep(0.3).grap()
-                    result = matcher.match(scene_img, feature_data)
-                    if result is None:
-                        logger.warning("Feature match failed")
-                        ui.esc().sleep(1)
-                        return False
-                    scene_point = matcher.feature_to_scene(result, (float(point.x), float(point.y)))
-                    logger.debug(f"模板点 {point} 映射到场景坐标: ({scene_point[0]:.1f}, {scene_point[1]:.1f})")
-                    ui.click(int(scene_point[0]), int(scene_point[1])).sleep(0.35)
-                    ctx.control_service.scroll_mouse(100, x, y)
-                    ui.sleep(0.3)
-
-                    scene_img = ui.sleep(0.3).grap()
-                    result = matcher.match(scene_img, feature_data)
-                    if result is None:
-                        logger.warning("Feature match failed")
-                        ui.esc().sleep(1)
-                        return False
-                    scene_point = matcher.feature_to_scene(result, (float(point.x), float(point.y)))
-                    logger.debug(f"模板点 {point} 映射到场景坐标: ({scene_point[0]:.1f}, {scene_point[1]:.1f})")
-                    ui.click(int(scene_point[0]), int(scene_point[1]))
-                    if not ui.sleep(0.5).wait().until(
-                            lambda: ui.snapshot().click_text(
-                                ctx.tr(I18nText.FastTravel), delay=0.3, times=2, interval=0.2)):
-                        ui.esc().sleep(1)
-                        return False
-
-                if not ui.sleep(0.5).wait_back_home():
-                    return False
-                ui.sleep(0.7)
-                return True
-
-            cleared_keyword = ctx.tr([
-                I18nText.TacetDiscordNestCleared, I18nText.TacetDiscordNestClearedMengzhou, I18nText.RefreshesTomorrow])
-            active_keyword = ctx.tr([I18nText.ClearTheTacetDiscordNest, I18nText.ClearTheTacetDiscordNestMengzhou])
-            cleared = bool(ui.snapshot().search(cleared_keyword))
-            # 离开战斗区域时任务提示会消失，最多重置位置三次。
-            for _ in range(3):
-                if cleared:
+            cleared = False
+            while ui.is_set() and time.monotonic() < deadline:
+                logger.debug(f"no_text_count: {no_text_count}")
+                if no_text_count < 0:
                     break
-                combat_system = _create_daily_combat_system(ctx, local)
-                combat_system.set_resonators(local.members, is_print=False)
-                combat_system.is_async = True
-                combat_system.check_boss_hp = False
-                combat_system.auto_pickup = False
-
-                deadline = time.monotonic() + 10 * 60
-                no_text_max = 3
-                no_text_count = no_text_max
+                combat_system.start(3.5)
+                ui.sleep(1.5)
                 try:
-                    while ui.is_set() and time.monotonic() < deadline and no_text_count >= 0:
-                        combat_system.start(3.5)
-                        ui.sleep(1.5)
-                        try:
-                            ui.snapshot()
-                        except OcrInferenceError as error:
-                            combat_system.stop(join=True)
-                            logger.warning("OCR failed while fighting at %s, retrying in place: %s",
-                                           dungeon_name.raw, error)
-                            ui.sleep(0.5).snapshot()
-                        if ui.is_on_homepage():
-                            if ui.search(cleared_keyword):
-                                cleared = True
-                                break
-                            if ui.search(active_keyword):
-                                no_text_count = no_text_max
-                                continue
-                            no_text_count -= 1
-
-                        if GlobalPage(ctx).action(ui=ui) == GlobalPage.InternetDisconnecting:
-                            return False
-                finally:
+                    ui.snapshot()
+                except OcrInferenceError as error:
                     combat_system.stop(join=True)
+                    logger.warning("OCR failed while fighting at %s, retrying in place: %s", dungeon_name.raw, error)
+                    ui.sleep(0.5).snapshot()
+                if ui.is_on_homepage():
+                    # 残象聚落已清理
+                    logger.debug(f"result: {ui.bbox_result}")
+                    if ui.search(ctx.tr([
+                        I18nText.TacetDiscordNestCleared,
+                        I18nText.TacetDiscordNestClearedMengzhou,
+                        I18nText.RefreshesTomorrow])):
+                        cleared = True
+                        break
+                    # 清理聚落中的残象
+                    if ui.search(ctx.tr(
+                            [I18nText.ClearTheTacetDiscordNest, I18nText.ClearTheTacetDiscordNestMengzhou])):
+                        logger.debug("战斗中")
+                        no_text_count = no_text_max
+                        continue
+                    else:
+                        logger.debug(f"Text not found: {ctx.tr(I18nText.ClearTheTacetDiscordNest).raw}")
+                    no_text_count -= 1
 
-                # 检查复苏弹窗并退出特殊形态，随后从聚落入口走一遍拾取路线。
-                if ui.sleep(0.5).snapshot().search(ctx.tr(I18nText.SelectARevivalItem)):
-                    ui.esc().sleep(0.5)
-                combat_system.exit_special_state(Morph.Prefer)
-                ui.sleep(0.3)
-                ctx.control_service.camera_reset()
-                ui.sleep(0.5)
-                ui.pick_up(2, 0.2).sleep(0.2)
+                if page_key := GlobalPage(ctx).action(ui=ui):
+                    if page_key == GlobalPage.InternetDisconnecting:
+                        combat_system.stop(join=True)
+                        return False
 
-                if not _map_fast_travel():
-                    if fsm.count == 0:
-                        if cleared:
-                            fsm.complete()
-                        else:
-                            fsm.fail()
-                    return cleared
-                with AsyncPickup(ctx, delay=1.0):
-                    ui.move(dungeon.routes)
-                ui.sleep(0.3)
-                cleared = cleared or bool(ui.snapshot().search(cleared_keyword))
-
+            combat_system.stop(join=True)
+            combat_stopped = True
             if not cleared:
                 logger.warning("Tacet Discord Nest clear not confirmed: %s", dungeon_name.raw)
                 if fsm.count == 0:
                     fsm.fail()
                 return False
+            logger.info("Challenge Complete")
 
-            absorb_around_variant_blind(ctx)
+            ui.sleep(0.5).snapshot()
+
+            # 检查弹窗
+            if (ui.search(ctx.tr(I18nText.LeaveNow)) and ui.search(ctx.tr(I18nText.Restart))
+                    and ui.click_text(ctx.tr(I18nText.Confirm))):
+                logger.debug(f"Found text: {ctx.tr(I18nText.LeaveNow).raw}")
+                ui.sleep(0.3)
+            elif ui.search(ctx.tr(I18nText.SelectARevivalItem)):
+                ui.esc().sleep(0.5)
+            else:
+                combat_system.exit_special_state(Morph.Prefer)
+                ui.sleep(0.3)
+
+                # 吸收声骸
+                absorbed = False
+                if ui.search(ctx.tr(I18nText.Absorb)):
+                    absorbed = ObjectDetector(ctx).try_pickup()
+                if not absorbed:
+                    absorbed = ObjectDetector(ctx).absorb_echoes(
+                        timeout=50, enemy=Enemy.ImpermanenceHeron, confidence=0.4, absorb_mode=AbsorbMode.OD)
+                    logger.debug(f"NightmarePurification absorbed: {absorbed}")
+                # 防漏
+                absorb_around_variant_blind(ctx)
+
+                # 离开副本
+                ui.sleep(0.2).esc().sleep(0.4).wait().until(
+                    lambda: ui.snapshot().search(ctx.tr(I18nText.LeaveNow))
+                            and ui.search(ctx.tr(I18nText.Restart))
+                            and ui.click_text(ctx.tr(I18nText.Confirm), delay=0.3, times=3, interval=0.2))
+
+            # 不管怎样都结束掉
             fsm.complete()
             return True
 
-        except (KeyboardInterrupt, StopError):
-            raise
+        except (KeyboardInterrupt, StopError) as e:
+            raise e
         except OcrInferenceError:
             logger.exception("OCR failed at %s", dungeon_name.raw)
             if fsm.count == 0:
                 fsm.fail()
-            # 返回调度器恢复页面，下次仍从这处聚落开始。
             return False
         except Exception as e:
             logger.exception(e)
+        finally:
+            if combat_system is not None and not combat_stopped:
+                combat_system.stop(join=True)
 
     # 未知异常兜底，标记失败
     for fsm in local.tacetDiscordNestFSM.children:
@@ -3069,7 +3007,18 @@ def doMail(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     if ui.is_on_homepage():
         ctx.control_service.mail()
     elif GlobalPage(ctx).isTerminal(ui=ui.snapshot()):
-        ui.click_point(AnchorPoint(822, 691, Align.Right | Align.Bottom))
+        # 动态查找图标
+        icon_point = None
+        for _ in range(2):
+            if icon_point := search_icon_terminal_bottom_toolbar(ctx, icon=Icon.mail()):
+                break
+            ui.sleep(0.3)
+        # 找不到图标再点坐标
+        if icon_point:
+            ui.click_point(icon_point, delay=0.2)
+        else:
+            logger.warning(f"Mail icon not found")
+            ui.click_point(AnchorPoint(733, 691, Align.Right | Align.Bottom), delay=0.2)
     else:
         ctx.control_service.mail()
 
@@ -3276,6 +3225,8 @@ class DailyWorkflow(AbstractWorkflow):
         self.local.shellCreditFSM.set_enabled(cfg.shellCredit)
 
         ### ------- Guidebook MaterialCollection BossChallenge -------
+        self.local.enemyPolemosFSM.set_enabled(cfg.enemyPolemos)
+        self.local.enemyCetoFSM.set_enabled(cfg.enemyCeto)
         self.local.enemyCalamityEffigyFSM.set_enabled(cfg.enemyCalamityEffigy)
         self.local.enemyMyriadSnareRustfireChassisFSM.set_enabled(cfg.enemyMyriadSnareRustfireChassis)
         self.local.enemyNightmareAdamSmasherFSM.set_enabled(cfg.enemyNightmareAdamSmasher)
@@ -3305,6 +3256,7 @@ class DailyWorkflow(AbstractWorkflow):
             challenge.set_enabled(challenge.name == tacet_id)
 
         ### ------- Guidebook MaterialCollection WeeklyChallenge -------
+        self.local.anchorThatDefinesTheEraFSM.set_enabled(cfg.anchorThatDefinesTheEra)
         self.local.ordinanceOfTheInevitableFSM.set_enabled(cfg.ordinanceOfTheInevitable)
         self.local.courtOfShackledSoulsFSM.set_enabled(cfg.courtOfShackledSouls)
         self.local.seedOfIllusoryOriginFSM.set_enabled(cfg.seedOfIllusoryOrigin)

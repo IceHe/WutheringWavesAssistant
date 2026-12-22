@@ -12,14 +12,11 @@ from typing import Sequence, Dict
 
 from src import __version__
 from src.config.config import Config
-from src.config.gui_config import ParamConfig
-from src.core import environs
-from src.core.contexts import Context
 from src.core.exceptions import StopError
 from src.core.message import ProcessBridge, MessageBus, MsgSource
 from src.core.runtime import RuntimeConfig, ResourceQuality
 from src.core.tasks import EchoMergeProcessTask
-from src.core.workflow import TaskSpec, IPCManager, LaunchInfo
+from src.core.workflow import TaskSpec, IPCManager, GameLaunch
 from src.util import hwnd_util, file_util
 
 logger = logging.getLogger(__name__)
@@ -38,17 +35,11 @@ class TaskMonitor:
         self.param_config_path = param_config_path
         self.gui_win_id = gui_win_id
 
-        self.context = Context()
-
         # 参数快照
-        self.param_config_snapshot = ParamConfig.snapshot(self.param_config_path)
-        self.param_config = ParamConfig.build(content=self.param_config_snapshot)
         self.rt_cfg = RuntimeConfig(Config.load_user_config())
 
-        self.launch_info = self.get_launch_info()
-        self.game_path = self.launch_info.executable
-        # self.game_path = self.get_game_path()  # 先找运行中的游戏
-        # self.game_path = hwnd_util.get_ww_exe_path(self.game_path)
+        self.game_launch = self.get_game_launch()
+        self.game_path = self.game_launch.executable
         logger.info("Path: %s", self.game_path)
 
         # 游戏定时重启参数
@@ -279,8 +270,8 @@ class TaskMonitor:
                 logger.error("游戏不存在")
             self._sleep(5)
             popen_args = [self.game_path]
-            if self.launch_info.cmdline and len(self.launch_info.cmdline) > 1:
-                popen_args.extend(self.launch_info.cmdline[1:])
+            if self.game_launch.cmdline and len(self.game_launch.cmdline) > 1:
+                popen_args.extend(self.game_launch.cmdline[1:])
             logger.debug(f"subprocess: {popen_args}")
             subprocess.Popen(
                 popen_args,
@@ -313,11 +304,13 @@ class TaskMonitor:
                 return
             logger.warning("游戏不存在，开始启动游戏")
             popen_args = [self.game_path]
-            if self.launch_info.cmdline and len(self.launch_info.cmdline) > 1:
-                popen_args.extend(self.launch_info.cmdline[1:])
+            if self.game_launch.cmdline and len(self.game_launch.cmdline) > 1:
+                popen_args.extend(self.game_launch.cmdline[1:])
             logger.debug(f"subprocess: {popen_args}")
-            subprocess.Popen(popen_args,
-                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            subprocess.Popen(
+                popen_args,
+                creationflags=subprocess.DETACHED_PROCESS
+            )
         except Exception as e:
             logger.exception(e)
 
@@ -337,8 +330,7 @@ class TaskMonitor:
         """ 获取定时重启时间 秒，为空则是关闭定时 """
         try:
             # 定时重启开启时间，格式: 时#分#秒 或 Close
-            period = self.param_config.autoRestartPeriod.strip().split("#")
-            restart_duration = 3600 * int(period[0]) + 60 * int(period[1]) + int(period[2])
+            restart_duration = self.rt_cfg.boss.restartInterval
             if restart_duration < 10:
                 logger.warning("定时重启周期过短: %ss, 自动关闭定时", restart_duration)
                 return None
@@ -361,12 +353,12 @@ class TaskMonitor:
     #             hwnd = hwnds[0]
     #     return hwnd_util.get_exe_path_from_hwnd(hwnd)
 
-    def get_launch_info(self):
+    def get_game_launch(self):
         hwnds = hwnd_util.get_hwnds()
         if not hwnds:  # 没有运行中的游戏，则按配置来
             executable = self.rt_cfg.game.gamePath
             if executable is None:
-                return LaunchInfo(None, [])
+                return GameLaunch(None, [])
             game_path = str(executable)
 
             def _get_qualities():
@@ -390,20 +382,20 @@ class TaskMonitor:
 
             # 极致uhd，高清hd，流畅sd
             # -SkipSplash -krqlv=hd -dx11
-            return LaunchInfo(game_path, [game_path, f"-krqlv={quality.lower()}", "-SkipSplash"])
+            return GameLaunch(game_path, [game_path, f"-krqlv={quality.lower()}", "-SkipSplash"])
         if len(hwnds) == 1:
             hwnd = hwnds[0]  # 运行中的最优先，不管配置
         else:  # 多个游戏同时运行，优先选自定义配置的
             hwnd = None
-            if self.param_config.gamePath and self.param_config.gamePath != "Auto":
-                hwnd = hwnd_util.filter_hwnds(hwnds, self.param_config.gamePath)
+            if self.rt_cfg.game.gamePath:
+                hwnd = hwnd_util.filter_hwnds(hwnds, str(self.rt_cfg.game.gamePath))
             if not hwnd:
                 hwnd = hwnds[0]
 
         exe_path, cmdline = hwnd_util.get_process_info_from_hwnd(hwnd)
         game_path = hwnd_util.get_ww_exe_path(exe_path) or exe_path
         if game_path is None:
-            return LaunchInfo(None, [])
+            return GameLaunch(None, [])
 
         final_cmdline = None
         if cmdline:
@@ -416,7 +408,7 @@ class TaskMonitor:
                 logger.exception(e)
         if not final_cmdline:
             final_cmdline = [game_path, f"-krqlv={self.rt_cfg.game.resourceQuality.value.lower()}"]
-        return LaunchInfo(game_path, final_cmdline)
+        return GameLaunch(game_path, final_cmdline)
 
     def _sleep(self, sleep_seconds: float) -> None:
         if sleep_seconds <= 0:
@@ -436,8 +428,13 @@ class MainController:
     def __init__(self):
         logger.debug("Initializing %s", self.__class__.__name__)
 
-        from src.core.tasks import AutoBossProcessTask, SoarToTheBeatMacroReplayTask, \
-            SoarToTheBeatMacroRecordTask, DailyTask, ExploreTask
+        from src.core.tasks import (
+            AutoBossProcessTask,
+            SoarToTheBeatMacroReplayTask,
+            SoarToTheBeatMacroRecordTask,
+            DailyTask,
+            ExploreTask,
+        )
 
         self.tasks = {
             "AutoBossProcessTask": AutoBossProcessTask,
@@ -521,13 +518,8 @@ class MainController:
         spec.leader_pid = os.getpid()
         spec.gui_win_id = self.gui_win_id
         spec.cli_args = sys.argv
-        spec.game_path = monitor.game_path
-        spec.launch_info = monitor.launch_info
-        spec.param_config_path = self.param_config_path
-        spec.param_config_snapshot = ParamConfig.snapshot(self.param_config_path)
-        spec.param_config = ParamConfig.build(content=spec.param_config_snapshot)
-        spec.param_config.gamePath = spec.game_path  # 旧版
-        spec.user_config = Config.load_user_config().to_dict()
+        spec.game_launch = monitor.game_launch
+        spec.user_config = Config.snapshot()
         if task_name in ["AutoBossProcessTask", "EchoMergeProcessTask", "DailyTask"]:
             spec.ocr_use_gpu = True
         else:
@@ -572,11 +564,6 @@ class MainController:
             task, event, spec, ipc = value
             event.clear()
             task.stop(0)
-
-    def set_param_config_path(self, path: str):
-        logger.debug("param_config_path: %s", path)
-        self.param_config_path = path
-        environs.set_param_config_path(path)
 
     def set_gui_win_id(self, gui_win_id: int):
         logger.debug("gui_win_id: %s", gui_win_id)

@@ -17,7 +17,7 @@ class DailyTacetNestTest(unittest.TestCase):
         self.local = SimpleNamespace(members=[], tacetDiscordNestFSM=TaskFSMGroup(self.nest, self.next_nest))
         self.ctx = SimpleNamespace(tr=I18nTr(Language.ZH), control_service=Mock(), img_service=Mock())
         self.ui = Mock()
-        self.ui.wait.return_value.until.return_value = True
+        self.ui.wait.return_value.until.side_effect = lambda check: check()
         self.ui.wait_back_home.return_value = True
         self.ui.sleep.return_value = self.ui
         self.ui.snapshot.return_value = self.ui
@@ -37,7 +37,7 @@ class DailyTacetNestTest(unittest.TestCase):
         self.content = BBox(454, 75, 1280, 660)
         self.menu = BBox(0, 0, 454, 720)
         self.title = TextBox(500, 100, 710, 120, tr(self.nest.name).raw, 1.0)
-        self.button = TextBox(1100, 140, 1190, 160, tr(I18nText.Go).raw, 1.0)
+        self.button = TextBox(1100, 140, 1190, 160, tr(I18nText.Challenge).raw, 1.0)
         progress = TextBox(850, 170, 910, 190, "24/41", 1.0)
         self.cards = [self.title, self.button, progress]
         self.cleared_text = tr([
@@ -52,6 +52,7 @@ class DailyTacetNestTest(unittest.TestCase):
             ("Slider.points", [object()]), ("create_combat_system", self.combat),
             ("SIFTFeatureMatcher", Mock(feature_to_scene=Mock(return_value=(4, 8)))),
             ("img_util.read_img", object()), ("GlobalPage.action", None),
+            ("ObjectDetector", Mock()),
         ):
             self.enterContext(patch(f"src.service.daily_workflow.{name}", return_value=result))
         self.enterContext(patch("src.service.daily_workflow.AsyncPickup"))
@@ -79,14 +80,14 @@ class DailyTacetNestTest(unittest.TestCase):
                       TextBox(850, 310, 910, 330, "48/48", 1.0)]
         self.assertTrue(self.run_nest())
         self.ui.click_bbox.assert_called_once_with(self.button)
-        self.ui.click_text.assert_called_once_with(self.ctx.tr(I18nText.FastTravel), delay=0.2,
-                                                  pk=daily_workflow.PointKind.NEAR, times=2, interval=0.3)
+        self.ui.click_text.assert_any_call(self.ctx.tr(I18nText.StartChallenge), delay=0.3,
+                                          pk=daily_workflow.PointKind.NEAR, times=3, interval=0.2)
         self.assertEqual(self.nest.status, TaskStatus.COMPLETED)
         self.assertEqual(self.next_nest.status, TaskStatus.PENDING)
 
     def test_next_card_button_is_not_used_when_target_button_is_missing(self):
         self.cards = [self.title, TextBox(500, 240, 710, 260, self.ctx.tr(self.next_nest.name).raw, 1.0),
-                      TextBox(1100, 280, 1190, 300, self.ctx.tr(I18nText.Go).raw, 1.0)]
+                      TextBox(1100, 280, 1190, 300, self.ctx.tr(I18nText.Challenge).raw, 1.0)]
         with self.assertLogs(daily_workflow.__name__, "WARNING"):
             self.assertFalse(self.run_nest())
         self.ui.click_bbox.assert_not_called()
@@ -144,10 +145,10 @@ class DailyTacetNestTest(unittest.TestCase):
         self.clear_after_start = 2
 
         def snapshot():
-            if self.ui.snapshot.call_count == 3:
+            if self.combat.start.call_count == 1 and not self.events.ocr_error.called:
                 self.events.ocr_error()
                 raise OcrInferenceError("Tensor holds no memory")
-            if self.ui.snapshot.call_count == 4:
+            if self.combat.start.call_count == 1 and not self.events.ocr_retry.called:
                 self.events.ocr_retry()
             return self.ui
 
@@ -156,14 +157,18 @@ class DailyTacetNestTest(unittest.TestCase):
             self.assertTrue(self.run_nest())
         self.assertEqual(self.events.mock_calls, [
             call.start(3.5), call.ocr_error(), call.stop(join=True), call.ocr_retry(),
-            call.start(3.5), call.stop(join=True), call.map(),
+            call.start(3.5), call.stop(join=True),
         ])
         self.assertEqual(self.nest.status, TaskStatus.COMPLETED)
         self.absorb.assert_called_once_with(self.ctx)
         self.assertEqual(self.next_nest.status, TaskStatus.PENDING)
 
     def test_repeated_ocr_error_preserves_current_nest_for_retry(self):
-        self.ui.snapshot.side_effect = [self.ui, self.ui, OcrInferenceError(), OcrInferenceError()]
+        def snapshot():
+            if self.combat.start.called:
+                raise OcrInferenceError()
+            return self.ui
+        self.ui.snapshot.side_effect = snapshot
         with self.assertLogs(daily_workflow.__name__, "WARNING"):
             self.assertFalse(self.run_nest())
         self.assertEqual(self.events.mock_calls, [call.start(3.5), call.stop(join=True), call.stop(join=True)])
@@ -172,7 +177,11 @@ class DailyTacetNestTest(unittest.TestCase):
         self.absorb.assert_not_called()
 
     def test_cancellation_joins_combat_before_leaving_the_nest(self):
-        self.ui.snapshot.side_effect = [self.ui, self.ui, StopError()]
+        def snapshot():
+            if self.combat.start.called:
+                raise StopError()
+            return self.ui
+        self.ui.snapshot.side_effect = snapshot
         with self.assertRaises(StopError):
             self.run_nest()
         self.assertEqual(self.events.mock_calls, [call.start(3.5), call.stop(join=True)])
@@ -185,5 +194,5 @@ class DailyTacetNestTest(unittest.TestCase):
             self.assertFalse(self.run_nest())
         self.assertEqual(self.nest.status, TaskStatus.FAILED)
         self.assertEqual(self.next_nest.status, TaskStatus.PENDING)
-        self.assertEqual(self.combat.stop.call_count, 3)
+        self.combat.stop.assert_called_once_with(join=True)
         self.absorb.assert_not_called()

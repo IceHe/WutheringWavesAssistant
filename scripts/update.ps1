@@ -67,6 +67,7 @@ try {
     }
 
     $branch = Invoke-Git symbolic-ref --quiet --short HEAD
+    $syncFork = $false
     if ($branch -eq 'okww-fight') {
         $forkRef = 'refs/heads/okww-fight'
         $forkHead = ''
@@ -76,7 +77,11 @@ try {
             $forkHead = Invoke-Git rev-parse --verify 'FETCH_HEAD^{commit}'
             & $git merge-base --is-ancestor $forkHead HEAD
             if ($LASTEXITCODE -ne 0) {
-                throw 'The fork branch has commits missing locally. Reconcile fork/okww-fight before updating.'
+                & $git merge-base --is-ancestor HEAD $forkHead
+                if ($LASTEXITCODE -ne 0) {
+                    throw 'The local and fork branches have diverged. Reconcile fork/okww-fight before updating.'
+                }
+                $syncFork = $true
             }
         }
     }
@@ -100,9 +105,10 @@ try {
     # Require shared history before replaying commits onto the selected source.
     $null = Invoke-Git merge-base HEAD $upstream
     & $git merge-base --is-ancestor $upstream HEAD
-    if ($LASTEXITCODE -eq 0) {
+    $upstreamStatus = $LASTEXITCODE
+    if ($upstreamStatus -eq 0 -and -not $syncFork) {
         Write-Host "$branch already contains upstream main."
-    } elseif ($LASTEXITCODE -eq 1) {
+    } elseif ($upstreamStatus -in 0, 1) {
         $savedStash = $null
         try {
             if (@(Invoke-Git status --porcelain=v1 --untracked-files=normal).Count -gt 0) {
@@ -117,8 +123,21 @@ try {
                 }
             }
 
+            if ($syncFork) {
+                Invoke-Git merge --ff-only $forkHead
+            }
+
             if ($branch -eq 'main') {
                 Invoke-Git merge --ff-only $upstream
+            } elseif ($branch -eq 'okww-fight') {
+                # Keep previous upstream integration commits when updating the fork.
+                & $git merge --no-edit $upstream
+                if ($LASTEXITCODE -ne 0) {
+                    if (Test-Path -LiteralPath (Join-Path $gitDir 'MERGE_HEAD')) {
+                        Invoke-Git merge --abort
+                    }
+                    throw "Could not merge upstream main into $branch. Review the Git output above."
+                }
             } else {
                 & $git -c rebase.updateRefs=false rebase --rebase-merges --no-autostash $upstream
                 if ($LASTEXITCODE -ne 0) {
@@ -139,7 +158,7 @@ try {
 
     if ($branch -eq 'okww-fight') {
         Write-Host 'Pushing committed changes to fork/okww-fight...'
-        Invoke-Git push "--force-with-lease=${forkRef}:${forkHead}" fork "HEAD:$forkRef"
+        Invoke-Git push fork "HEAD:$forkRef"
     }
 
     Write-Host "WWA update completed on $branch."

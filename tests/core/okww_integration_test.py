@@ -16,7 +16,6 @@ from src.core.combat.okww.backend import OKWWCombatSystem
 from src.core.pages import UIOp
 from src.core.runtime import RuntimeConfig
 from src.core.workflow import TaskSpec
-from src.service.combat_service import CombatServiceImpl
 from src.service.control_service import Win32ControlServiceImpl
 
 
@@ -62,25 +61,18 @@ class CombatSelectionTest(unittest.TestCase):
                 call(42, win32con.WM_KEYUP, ord("E"), scan | (3 << 30)),
             ])
 
-    def test_node_legacy_and_combat_service_use_same_task_option(self):
-        for node_context in (True, False):
-            with self.subTest(node_context=node_context):
-                event = threading.Event()
-                event.set()
-                window = Mock()
-                context = SimpleNamespace(
-                    spec=task_spec("OKWW"),
-                    _container=Mock(window_service=lambda: window),
-                    _combat_task_event=event,
-                )
-                context.spec.user_config["Controls"]["ResonanceSkill"] = "K"
-                if node_context:
-                    context.runtime = SimpleNamespace(stop_event=event, cfg=RuntimeConfig(context.spec.user_config))
-                service = CombatServiceImpl(context, window, Mock(), Mock(), Mock())
-                combat = service.combat_system()
-                self.assertIsInstance(combat, OKWWCombatSystem)
-                self.assertIs(combat._task_event, event)
-                self.assertEqual(combat._runtime._input._controls.resonanceSkill, "K")
+    def test_node_context_uses_snapshot_and_controls(self):
+        from src.config.config import ConfigSnapshot
+        event = threading.Event()
+        event.set()
+        config = Config.from_dict({"Game": {"CombatBackend": "OKWW"}, "Controls": {"ResonanceSkill": "K"}})
+        spec = TaskSpec(user_config=ConfigSnapshot("param-config.json", config.to_json()))
+        context = SimpleNamespace(spec=spec, _container=Mock(),
+                                  runtime=SimpleNamespace(stop_event=event, cfg=RuntimeConfig(spec.user_config)))
+        combat = create_combat_system(context, Mock(), Mock())
+        self.assertIsInstance(combat, OKWWCombatSystem)
+        self.assertIs(combat._task_event, event)
+        self.assertEqual(combat._runtime._input._controls.resonanceSkill, "K")
 
     def test_cli_and_gui_submission_share_the_task_snapshot(self):
         from src import application
@@ -100,7 +92,7 @@ class CombatSelectionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "param-config.json"
             path.write_text('{"Game": {"CombatBackend": "OKWW"}}', encoding="utf-8")
-            monitor = Mock(game_path="game.exe", launch_info=None)
+            monitor = Mock(game_path="game.exe", game_launch=None)
 
             with (patch.object(file_util, "get_temp_config", return_value=path),
                   patch("src.controller.main_controller.ProcessBridge"),
@@ -116,16 +108,21 @@ class CombatSelectionTest(unittest.TestCase):
 
     def test_boss_task_dispatch_preserves_the_selected_backend(self):
         from src.core.tasks import boss_task
-
-        for bosses, path in [(["Dreamless"], "_boss_task"),
-                             (["Dreamless", "Jue"], "auto_boss_task_run")]:
-            with self.subTest(bosses=bosses):
-                spec = task_spec("OKWW")
-                spec.user_config["BossRush"]["BossName"] = bosses
-                with patch(f"src.core.tasks.{path}") as run:
-                    boss_task(None, spec, None)
-                run.assert_called_once_with(None, spec, None)
-                self.assertEqual(combat_backend(spec), CombatBackend.OKWW)
+        for bosses in (["Dreamless"], ["Dreamless", "Jue"]):
+            spec = task_spec("OKWW")
+            spec.user_config["BossRush"]["BossName"] = bosses
+            context = Mock()
+            context.spec = spec
+            with patch("src.core.tasks.task_init", return_value=(context, None)), \
+                    patch("src.core.tasks.create_parent_monitor"), \
+                    patch("src.core.tasks.create_mouse_reset_monitor"), \
+                    patch("src.core.tasks.time.sleep"), \
+                    patch("src.core.tasks.release_press_key"), \
+                    patch("src.service.boss_workflow.BossWorkflow") as workflow:
+                boss_task(None, spec, None)
+            workflow.assert_called_once_with(context)
+            workflow.return_value.execute.assert_called_once_with()
+            self.assertEqual(combat_backend(spec), CombatBackend.OKWW)
 
     def test_initialization_error_is_reported(self):
         context = SimpleNamespace(spec=task_spec("OKWW"), _container=Mock())

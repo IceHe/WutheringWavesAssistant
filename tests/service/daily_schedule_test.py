@@ -105,17 +105,17 @@ class DailyClientStartupTest(unittest.TestCase):
         ):
             monitor = TaskMonitor.__new__(TaskMonitor)
             monitor.rt_cfg = RuntimeConfig(Config.from_dict({"Game": {"GamePath": "Auto"}}))
-            self.assertEqual(monitor.get_launch_info().executable, str(domestic))
+            self.assertEqual(monitor.get_game_launch().executable, str(domestic))
             registrations.pop(("Aki_G152_default_10003", "SingleLauncherInstallPath"))
             monitor.rt_cfg = RuntimeConfig(Config())
-            self.assertEqual(monitor.get_launch_info().executable, str(overseas))
+            self.assertEqual(monitor.get_game_launch().executable, str(overseas))
             registrations.pop(("KRInstall Wuthering Waves Overseas", "InstallPath"))
             monitor.rt_cfg = RuntimeConfig(Config())
-            self.assertIsNone(monitor.get_launch_info().executable)
+            self.assertIsNone(monitor.get_game_launch().executable)
 
     def test_daily_starts_the_client_and_waits_for_its_window(self):
         from src.core.tasks import PrepareTask
-        from src.core.workflow import LaunchInfo, TaskSpec
+        from src.core.workflow import GameLaunch, TaskSpec
         from src.util import hwnd_util
 
         executable = self.create_installation("Install")
@@ -123,7 +123,7 @@ class DailyClientStartupTest(unittest.TestCase):
         launcher.touch()
         event = threading.Event()
         event.set()
-        spec = TaskSpec(game_path=str(launcher), launch_info=LaunchInfo(str(launcher), [str(launcher), "-krqlv=uhd"]))
+        spec = TaskSpec(game_launch=GameLaunch(str(launcher), [str(launcher), "-krqlv=uhd"]))
         prepare = PrepareTask(event, spec, None)
         with (
             patch.object(hwnd_util, "get_hwnd", side_effect=[None, None, 42]) as game_window,
@@ -135,18 +135,18 @@ class DailyClientStartupTest(unittest.TestCase):
             [str(executable), "-krqlv=uhd"], cwd=executable.parent, creationflags=subprocess.DETACHED_PROCESS,
         )
         self.assertEqual(game_window.call_args_list[1:], [call(str(executable), force=True)] * 2)
-        self.assertEqual(sleep.call_args_list, [call(2), call(2), call(10)])
+        self.assertEqual(sleep.call_args_list, [call(2), call(10)])
 
     def test_launcher_only_installation_is_not_started(self):
         from src.core.tasks import PrepareTask
-        from src.core.workflow import TaskSpec
+        from src.core.workflow import GameLaunch, TaskSpec
         from src.util import hwnd_util
 
         launcher = self.root / "launcher.exe"
         launcher.touch()
         event = threading.Event()
         event.set()
-        spec = TaskSpec(game_path=str(launcher))
+        spec = TaskSpec(game_launch=GameLaunch(str(launcher), []))
         with (
             patch.object(hwnd_util, "get_hwnd", return_value=None),
             patch("src.core.tasks.subprocess.Popen") as spawn,

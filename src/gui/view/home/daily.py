@@ -1,9 +1,10 @@
 import logging
+import random
 from dataclasses import dataclass
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal, QSize, QEvent, QCoreApplication, QModelIndex, QTime
-from PySide6.QtGui import QIcon, QColor, QIntValidator
+from PySide6.QtGui import QIcon, QColor, QIntValidator, QAction
 from PySide6.QtWidgets import (QWidget, QLabel, QFileDialog, QFrame, QVBoxLayout, QButtonGroup, QHBoxLayout,
                                QPushButton, QApplication, QSizePolicy, QFormLayout, QCheckBox, QGridLayout,
                                QGraphicsDropShadowEffect)
@@ -15,7 +16,9 @@ from qfluentwidgets import (FluentIcon as FIF, OptionsSettingCard, SwitchSetting
                             SettingCard, ComboBox, ConfigItem,
                             PushButton, ToolButton, MessageBox, ToggleToolButton, ToolTipFilter,
                             TransparentTogglePushButton, PrimarySplitToolButton, TransparentToggleToolButton,
-                            TransparentToolButton, TimeEdit)
+                            TransparentToolButton, TimeEdit, RoundMenu, TransparentDropDownToolButton,
+                            TransparentDropDownPushButton)
+from qfluentwidgets.common.style_sheet import addStyleSheet
 
 from src.core.i18n import I18nText
 from src.core.resonator import Resonator
@@ -108,15 +111,20 @@ class QNightmarePurification:
 class QResonator:
     id: str
     name: str
-    weeklyChallenge: str
-    tacetSuppression: list[str]
-    forgeryChallenge: list[str]
-    bossChallenge: str
+    weeklyChallenge: QWeeklyChallenge | None
+    tacetSuppression: list[QTacetSuppression]
+    forgeryChallenge: list[QForgeryChallenge]
+    bossChallenge: QBossChallenge | None
     gather: str
-    tacetDiscordNest: list[str]
-    tacetDiscordNestRegion: list[str]
-    nightmarePurification: list[str]
+    tacetDiscordNest: list[QTacetDiscordNest]
+    nightmarePurification: list[QNightmarePurification]
     enable: bool
+
+
+@dataclass
+class QRover(QResonator):
+    element: QIcon
+    pid: str
 
 
 class FocusLabel(QWidget):
@@ -124,6 +132,7 @@ class FocusLabel(QWidget):
         super().__init__(parent)
         self.label = QLabel(self)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.label.setWordWrap(True)
         self.layout = QHBoxLayout(self)
         self.layout.setContentsMargins(10, 0, 10, 0)
         self.layout.addWidget(self.label)
@@ -136,6 +145,82 @@ class FocusLabel(QWidget):
 
     def clear(self):
         self.label.clear()
+
+
+@dataclass
+class FocusData:
+    text: str
+    data: object
+
+
+class FocusDropDownButton(TransparentDropDownPushButton):
+    """培养目标用的下拉按钮。
+
+    DropDownButtonBase.paintEvent 把箭头固定画在 (width()-22, h/2-5, 10, 10)
+    的矩形里，QSS 的 padding 只影响文字区、挪不动箭头。这里把箭头框右移 5px，
+    让它在右侧 24px 的 padding 里居中（10px 框内实际字形只占 x=1..8）。
+    """
+
+    def _drawDropDownIcon(self, painter, rect):
+        # moveLeft（不是 setX）：setX 只改左边界会保持右边界不变，宽度就被压小了
+        rect.moveLeft(self.width() - 14)
+        super()._drawDropDownIcon(painter, rect)
+
+
+class FocusWidget(QWidget):
+    """网格中的单元格，负责管理内部按钮。"""
+
+    itemClicked = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.layout = QHBoxLayout(self)
+        self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout.setSpacing(0)
+
+        self.layout.setAlignment(Qt.AlignLeft)
+
+        self.buttons = []
+
+    def setItem(self, items: list[FocusData]):
+
+        self.clear()
+
+        if not items:
+            return
+
+        for item in items:
+            action = QAction(FIF.UP.icon(), self.tr('Select this'))
+            action.triggered.connect(
+                lambda checked=False, data=item.data: self.itemClicked.emit(data)
+            )
+
+            menu = RoundMenu(parent=self)
+            menu.addAction(action)
+
+            button = FocusDropDownButton(item.text, self)
+            button.setObjectName("focusButton")
+            # 紧凑样式定义在 home_interface.qss 的 #focusButton。
+            # qfluentwidgets 的按钮自带 widget 级样式表，父级规则盖不过它，
+            # 所以用 addStyleSheet 追加到按钮自身（不覆盖原有的透明/hover 样式，主题切换也会重放）。
+            addStyleSheet(button, StyleSheet.HOME_INTERFACE)
+            button.setProperty("data", item.data)
+            button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            button.installEventFilter(ToolTipFilter(button))
+            button.setToolTip(self.tr("Click to expand"))
+            button.setMenu(menu)
+
+            self.layout.addWidget(button)
+            self.buttons.append(button)
+
+    def clear(self):
+        """清空单元格。"""
+        for button in self.buttons:
+            self.layout.removeWidget(button)
+            button.deleteLater()
+
+        self.buttons.clear()
 
 
 class DailyTask(BaseTask):
@@ -211,6 +296,7 @@ class DailyWidget(MyScrollArea):
         #------- 通用参数 -------
 
         # 地区
+        self.newFederation = self.tr("New Federation")
         self.mengzhou = self.tr("Mengzhou")
         self.lahaiRoi = self.tr("Lahai-Roi")
         self.rinascita = self.tr("Rinascita")
@@ -228,6 +314,16 @@ class DailyWidget(MyScrollArea):
 
         # 周本
         self.weeklyChallengeList = [
+            QWeeklyChallenge(
+                id=I18nText.AnchorThatDefinesTheEra,
+                name=self.tr("Anchor That Defines the Era"),
+                enemy=self.tr("Satoris"),
+                region=self.newFederation,
+                iconMout=[],
+                iconMonsterHead=[],
+                reward=self.tr("To Tomorrow"),
+                enable=True,
+            ),
             QWeeklyChallenge(
                 id=I18nText.OrdinanceOfTheInevitable,
                 name=self.tr("Ordinance of the Inevitable"),
@@ -367,6 +463,51 @@ class DailyWidget(MyScrollArea):
 
         # 武器、角色升级素材
         self.forgeryChallengeList = [
+            QForgeryChallenge(
+                id=I18nText.MidnightReminiscence,
+                name=self.tr("Midnight Reminiscence"),
+                region=self.newFederation,
+                icons=[],
+                reward=self.tr("Storm-Etched Stone"),
+                weapon=self.sword,
+                enable=True,
+            ),
+            QForgeryChallenge(
+                id=I18nText.MidnightTempest,
+                name=self.tr("Midnight Tempest"),
+                region=self.newFederation,
+                icons=[],
+                reward=self.tr("Blighted Bonewings"),
+                weapon=self.rectifier,
+                enable=True,
+            ),
+            QForgeryChallenge(
+                id=I18nText.MidnightPlume,
+                name=self.tr("Midnight Plume"),
+                region=self.newFederation,
+                icons=[],
+                reward=self.tr("Annihilating Fire"),
+                weapon=self.broadblade,
+                enable=True,
+            ),
+            QForgeryChallenge(
+                id=I18nText.MidnightDetonation,
+                name=self.tr("Midnight Detonation"),
+                region=self.newFederation,
+                icons=[],
+                reward=self.tr("Blade of the Present"),
+                weapon=self.gauntlets,
+                enable=True,
+            ),
+            QForgeryChallenge(
+                id=I18nText.MidnightMurmur,
+                name=self.tr("Midnight Murmur"),
+                region=self.newFederation,
+                icons=[],
+                reward=self.tr("Reverb Shell"),
+                weapon=self.pistols,
+                enable=True,
+            ),
             QForgeryChallenge(
                 id=I18nText.WingfallChasm,
                 name=self.tr("Wingfall Chasm"),
@@ -551,6 +692,24 @@ class DailyWidget(MyScrollArea):
 
         # 共鸣者突破材料
         self.bossChallengeList = [
+            QBossChallenge(
+                id=I18nText.EnemyPolemos,
+                name=self.tr("Polemos"),
+                region=self.newFederation,
+                iconMout=[],
+                iconMonsterHead=[],
+                reward=self.tr("Silent Iron Heart"),
+                enable=True,
+            ),
+            QBossChallenge(
+                id=I18nText.EnemyCeto,
+                name=self.tr("Ceto"),
+                region=self.newFederation,
+                iconMout=[],
+                iconMonsterHead=[],
+                reward=self.tr("Cagebreaker's Slough"),
+                enable=True,
+            ),
             QBossChallenge(
                 id=I18nText.EnemyCalamityEffigy,
                 name=self.tr("Calamity Effigy"),
@@ -762,6 +921,14 @@ class DailyWidget(MyScrollArea):
 
         # 无音区
         self.tacetSuppressionList = [
+            QTacetSuppression(
+                id=I18nText.TacetFieldTheLawlessZone,
+                name=self.tr("Tacet Field: The Lawless Zone"),
+                region=self.newFederation,
+                icons=[],
+                rewards=[I18nText.ThornsOfAmbition, I18nText.VowForTomorrow],
+                enable=True,
+            ),
             QTacetSuppression(
                 id=I18nText.TacetFieldHeartOfStillness,
                 name=self.tr("Heart of Stillness", "Tacet Field"),
@@ -996,6 +1163,20 @@ class DailyWidget(MyScrollArea):
         ]
 
         # 残象聚落
+        self.tacetDiscordNestNewFederationIcons = [
+        ]
+        self.tacetDiscordNestNewFederation = [
+            QTacetDiscordNest(
+                id=I18nText.DustPlainsTacetDiscordNest,
+                name=self.tr("Dust Plains", "Tacet Discord Nest"),
+                region_id=I18nText.NewFederation,
+                region=self.newFederation,
+                icons=[
+                ],
+                enable=True,
+            ),
+        ]
+
         self.tacetDiscordNestMengzhouIcons = [
             ResourceIcon.qicon("Common/Image/IconElementAttri/T_IconElementAttriCureA.png"),
             ResourceIcon.qicon("Common/Image/IconElementAttri/T_IconElementAttriXin.png"),
@@ -1108,787 +1289,792 @@ class DailyWidget(MyScrollArea):
             ),
         ]
 
+        # 材料按角色突破、技能升级消耗匹配。声骸按 3.8 常用配装推荐。
+        # 提示与自动选本共用副本对象，避免依赖翻译后的名称。
+        weekly = {item.id: item for item in self.weeklyChallengeList}
+        field = {item.id: item for item in self.tacetSuppressionList}
+        forgery = {item.id: item for item in self.forgeryChallengeList}
+        boss = {item.id: item for item in self.bossChallengeList}
+        nest = {item.id: item for item in self.tacetDiscordNestNewFederation + self.tacetDiscordNestMengzhou + self.tacetDiscordNestLahaiRoi}
+        nightmare = {item.id: item for item in self.nightmarePurificationList}
+
         # 培养目标，保持与游戏内一致
         self.resonatorList = [
             QResonator(
-                id=I18nText.Anna,
-                name=self.tr("Anna"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
-            ),
-            QResonator(
                 id=I18nText.Lucielle,
                 name=self.tr("Lucielle"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.AnchorThatDefinesTheEra],
+                tacetSuppression=[field[I18nText.TacetFieldTheLawlessZone]],
+                forgeryChallenge=[forgery[I18nText.MidnightMurmur]],
+                bossChallenge=boss[I18nText.EnemyPolemos],
+                gather=self.tr("Lucky Gold"),
+                tacetDiscordNest=[nest[I18nText.DustPlainsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
+            ),
+            QResonator(
+                id=I18nText.Anna,
+                name=self.tr("Anna"),
+                weeklyChallenge=weekly[I18nText.AnchorThatDefinesTheEra],
+                tacetSuppression=[field[I18nText.TacetFieldTheLawlessZone]],
+                forgeryChallenge=[forgery[I18nText.MidnightTempest]],
+                bossChallenge=boss[I18nText.EnemyCeto],
+                gather=self.tr("Blood and Marrow"),
+                tacetDiscordNest=[nest[I18nText.DustPlainsTacetDiscordNest]],
+                nightmarePurification=[],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lily,
                 name=self.tr("Lily"),
-                weeklyChallenge=self.tr("Sigillum"),
-                tacetSuppression=[self.tr("Heart of Stillness", "Tacet Field")],
-                forgeryChallenge=[self.tr("Ashen Chasm"), self.tr("Lesson in Embers")],
-                bossChallenge=self.tr("Hyvatia"),
+                weeklyChallenge=weekly[I18nText.GateOfTheLostStar],
+                tacetSuppression=[field[I18nText.TacetFieldHeartOfStillness]],
+                forgeryChallenge=[forgery[I18nText.AshenChasm], forgery[I18nText.LessonInEmbers]],
+                bossChallenge=boss[I18nText.EnemyHyvatia],
                 gather=self.tr("Reverie Lily"),
-                tacetDiscordNest=[self.tr("Simulacrum Nexus", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.mengzhou],
+                tacetDiscordNest=[nest[I18nText.SimulacrumNexusTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Suoming,
                 name=self.tr("Suoming"),
-                weeklyChallenge=self.tr("Suhsin the Inevitable"),
-                tacetSuppression=[self.tr("Heart of Stillness", "Tacet Field"), self.tr("Heart of Flames", "Tacet Field")],
-                forgeryChallenge=[self.tr("Wingfall Chasm"), self.tr("Fallen Sanctum")],
-                bossChallenge=self.tr("Calamity Effigy"),
+                weeklyChallenge=weekly[I18nText.OrdinanceOfTheInevitable],
+                tacetSuppression=[field[I18nText.TacetFieldHeartOfStillness], field[I18nText.TacetFieldHeartOfFlames]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=boss[I18nText.EnemyCalamityEffigy],
                 gather=self.tr("Miasmic Branch"),
-                tacetDiscordNest=[self.tr("Simulacrum Nexus", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.mengzhou],
+                tacetDiscordNest=[nest[I18nText.SimulacrumNexusTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Hsin,
                 name=self.tr("Hsin"),
-                weeklyChallenge=self.tr("Suhsin the Inevitable"),
-                tacetSuppression=[self.tr("Heart of Stillness", "Tacet Field"), self.tr("Heart of Flames", "Tacet Field")],
-                forgeryChallenge=[self.tr("Silent Chasm"), self.tr("Lesson in Sunset")],
-                bossChallenge=self.tr("Myriad Snare: Rustfire Chassis"),
+                weeklyChallenge=weekly[I18nText.OrdinanceOfTheInevitable],
+                tacetSuppression=[field[I18nText.TacetFieldHeartOfStillness], field[I18nText.TacetFieldHeartOfFlames]],
+                forgeryChallenge=[forgery[I18nText.SilentChasm], forgery[I18nText.LessonInSunset]],
+                bossChallenge=boss[I18nText.EnemyMyriadSnareRustfireChassis],
                 gather=self.tr("Bloom of Hearkening"),
-                tacetDiscordNest=[self.tr("Simulacrum Nexus", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.mengzhou],
+                tacetDiscordNest=[nest[I18nText.SimulacrumNexusTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Jingran,
                 name=self.tr("Jingran"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.CourtOfShackledSouls],
+                tacetSuppression=[field[I18nText.WesternFangPeaksTacetField]],
+                forgeryChallenge=[forgery[I18nText.SplitChasm], forgery[I18nText.StrickenSanctum]],
+                bossChallenge=boss[I18nText.EnemyCalamityEffigy],
+                gather=self.tr("Cloudperch Seed"),
+                tacetDiscordNest=[nest[I18nText.SouthernYuanHillsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Qingxiao,
                 name=self.tr("Qingxiao"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[field[I18nText.EasternXuanPeaksTacetField]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=boss[I18nText.EnemyCalamityEffigy],
+                gather=self.tr("Blade Blossom"),
+                tacetDiscordNest=[nest[I18nText.SouthernYuanHillsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Suisui,
                 name=self.tr("Suisui"),
-                weeklyChallenge=self.tr("Thousand-Puppet Pavilion"),
-                tacetSuppression=[self.tr("Eastern Xuan Peaks", "Tacet Field"), self.tr("Western Fang Peaks", "Tacet Field")],
-                forgeryChallenge=[self.tr("Silent Chasm"), self.tr("Lesson in Sunset")],
-                bossChallenge=self.tr("Myriad Snare: Rustfire Chassis"),
+                weeklyChallenge=weekly[I18nText.CourtOfShackledSouls],
+                tacetSuppression=[field[I18nText.EasternXuanPeaksTacetField], field[I18nText.WesternFangPeaksTacetField]],
+                forgeryChallenge=[forgery[I18nText.SilentChasm], forgery[I18nText.LessonInSunset]],
+                bossChallenge=boss[I18nText.EnemyMyriadSnareRustfireChassis],
                 gather=self.tr("Flowborne Dream"),
-                tacetDiscordNestRegion=[self.mengzhou],
-                tacetDiscordNest=[self.tr("Southern Yuan Hills", "Tacet Discord Nest")],
+                tacetDiscordNest=[nest[I18nText.SouthernYuanHillsTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.YangyangXuanling,
                 name=self.tr("Yangyang: Xuanling"),
-                weeklyChallenge=self.tr("Thousand-Puppet Pavilion"),
-                tacetSuppression=[self.tr("Eastern Xuan Peaks", "Tacet Field"), self.tr("Western Fang Peaks", "Tacet Field")],
-                forgeryChallenge=[self.tr("Wingfall Chasm"), self.tr("Fallen Sanctum")],
-                bossChallenge=self.tr("Myriad Snare: Rustfire Chassis"),
+                weeklyChallenge=weekly[I18nText.CourtOfShackledSouls],
+                tacetSuppression=[field[I18nText.EasternXuanPeaksTacetField], field[I18nText.WesternFangPeaksTacetField]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=boss[I18nText.EnemyMyriadSnareRustfireChassis],
                 gather=self.tr("Cloudperch Seed"),
-                tacetDiscordNest=[self.tr("Southern Yuan Hills", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.mengzhou],
+                tacetDiscordNest=[nest[I18nText.SouthernYuanHillsTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Rebecca,
                 name=self.tr("Rebecca"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[
+                    field[I18nText.TacetFieldTigersMaw],
+                    field[I18nText.TacetFieldCentralPlains],
+                    field[I18nText.TacetFieldWhiningAixsMire],
+                ],
+                forgeryChallenge=[forgery[I18nText.AshenChasm], forgery[I18nText.LessonInEmbers]],
+                bossChallenge=boss[I18nText.EnemyNightmareAdamSmasher],
+                gather=self.tr("Past Reveries"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lucy,
                 name=self.tr("Lucy"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.GateOfTheLostStar],
+                tacetSuppression=[
+                    field[I18nText.TacetFieldWhiningAixsMire],
+                    field[I18nText.TacetFieldStagnantRun],
+                    field[I18nText.TacetFieldMawburrowDesert],
+                ],
+                forgeryChallenge=[forgery[I18nText.AshenChasm], forgery[I18nText.LessonInEmbers]],
+                bossChallenge=boss[I18nText.EnemyNightmareAdamSmasher],
+                gather=self.tr("Past Reveries"),
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Hiyuki,
                 name=self.tr("Hiyuki"),
-                weeklyChallenge=self.tr("Denia"),
-                tacetSuppression=[self.tr("Solisia Landing", "Tacet Field")],
-                forgeryChallenge=[self.tr("Wingfall Chasm"), self.tr("Fallen Sanctum")],
-                bossChallenge=self.tr("Nameless Explorer"),
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[field[I18nText.TacetFieldSolisiaLanding]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=boss[I18nText.EnemyNamelessExplorer],
                 gather=self.tr("Redbell"),
-                tacetDiscordNest=[self.tr("Stagnant Run", "Tacet Discord Nest"), self.tr("Rebirth Uplands", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.lahaiRoi],
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Lucilla,
                 name=self.tr("Lucilla"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest], field[I18nText.TacetFieldSolisiaLanding]],
+                forgeryChallenge=[forgery[I18nText.SilentChasm], forgery[I18nText.LessonInSunset]],
+                bossChallenge=boss[I18nText.EnemyHyvatia],
+                gather=self.tr("Forget-Me-Not"),
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Sigrika,
                 name=self.tr("Sigrika"),
-                weeklyChallenge=self.tr("Sigillum"),
-                tacetSuppression=[self.tr("Frostlands Transit Port", "Tacet Field")],
-                forgeryChallenge=[self.tr("Eroded Chasm"), self.tr("Lesson in Void")],
-                bossChallenge=self.tr("Nameless Explorer"),
+                weeklyChallenge=weekly[I18nText.GateOfTheLostStar],
+                tacetSuppression=[field[I18nText.TacetFieldFrostlandsTransitPort]],
+                forgeryChallenge=[forgery[I18nText.ErodedChasm], forgery[I18nText.LessonInVoid]],
+                bossChallenge=boss[I18nText.EnemyNamelessExplorer],
                 gather=self.tr("Arithmetic Shell"),
-                tacetDiscordNest=[self.tr("Stagnant Run", "Tacet Discord Nest"), self.tr("Rebirth Uplands", "Tacet Discord Nest")],
-                tacetDiscordNestRegion=[self.lahaiRoi],
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Denia,
                 name=self.tr("Denia"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[field[I18nText.TacetFieldMountGjallar], field[I18nText.TacetFieldSolisiaLanding]],
+                forgeryChallenge=[forgery[I18nText.SilentChasm], forgery[I18nText.LessonInSunset]],
+                bossChallenge=boss[I18nText.EnemyReactorHusk],
+                gather=self.tr("Dream of Stars"),
+                tacetDiscordNest=[
+                    nest[I18nText.StarblindCrashsiteTacetDiscordNest],
+                    nest[I18nText.StagnantRunTacetDiscordNest],
+                    nest[I18nText.RebirthUplandsTacetDiscordNest],
+                ],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Mornye,
                 name=self.tr("Mornye"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldStagnantRun]],
+                forgeryChallenge=[forgery[I18nText.SplitChasm], forgery[I18nText.StrickenSanctum]],
+                bossChallenge=boss[I18nText.EnemyReactorHusk],
+                gather=self.tr("Gemini Spore"),
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lynae,
                 name=self.tr("Lynae"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldMawburrowDesert]],
+                forgeryChallenge=[forgery[I18nText.AshenChasm], forgery[I18nText.LessonInEmbers]],
+                bossChallenge=boss[I18nText.EnemyHyvatia],
+                gather=self.tr("Rimewisp"),
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Buling,
                 name=self.tr("Buling"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.CinderniteApocalypse],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyTheFalseSovereign],
+                gather=self.tr("Pecok Flower"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Chisa,
                 name=self.tr("Chisa"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyLadyOfTheSea],
+                gather=self.tr("Summer Flower"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
+                nightmarePurification=[nightmare[I18nText.HonamiCityNightmareNest]],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Qiuyuan,
                 name=self.tr("Qiuyuan"),
-                weeklyChallenge=self.tr("Threnodian: Leviathan"),
-                tacetSuppression=[self.tr("Mournfell Canyon", "Tacet Field")],
-                forgeryChallenge=[self.tr("Garden of Salvation"), self.tr("Flaming Remnants")],
-                bossChallenge=self.tr("Fenrico"),
+                weeklyChallenge=weekly[I18nText.CinderniteApocalypse],
+                tacetSuppression=[field[I18nText.TacetFieldDesorockHighlandI]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyFenrico],
                 gather=self.tr("Wintry Bell"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[self.tr("Tideline Verge", "Nightmare Nest")],
+                nightmarePurification=[nightmare[I18nText.TidelineVergeNightmareNest]],
                 enable=True,
             ),
             QResonator(
                 id=I18nText.Galbrena,
                 name=self.tr("Galbrena"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.CinderniteApocalypse],
+                tacetSuppression=[field[I18nText.TacetFieldMournfellCanyon]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemyTheFalseSovereign],
+                gather=self.tr("Stone Rose"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
+                nightmarePurification=[nightmare[I18nText.ThreeHeroesCrestNightmareNest]],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.LuukHerssen,
                 name=self.tr("Luuk Herssen"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.GateOfTheLostStar],
+                tacetSuppression=[field[I18nText.TacetFieldStagnantRun], field[I18nText.TacetFieldMawburrowDesert]],
+                forgeryChallenge=[forgery[I18nText.ErodedChasm], forgery[I18nText.LessonInVoid]],
+                bossChallenge=boss[I18nText.EnemyHyvatia],
+                gather=self.tr("Edelschnee"),
+                tacetDiscordNest=[nest[I18nText.StagnantRunTacetDiscordNest], nest[I18nText.RebirthUplandsTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Aemeath,
                 name=self.tr("Aemeath"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+                weeklyChallenge=weekly[I18nText.GateOfTheLostStar],
+                tacetSuppression=[field[I18nText.TacetFieldMountGjallar], field[I18nText.TacetFieldFrostlandsTransitPort]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=boss[I18nText.EnemyNamelessExplorer],
+                gather=self.tr("Moss Amber"),
+                tacetDiscordNest=[nest[I18nText.StarblindCrashsiteTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Augusta,
                 name=self.tr("Augusta"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldTigersMaw]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyTheFalseSovereign],
+                gather=self.tr("Luminous Calendula"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
+                nightmarePurification=[nightmare[I18nText.TheWastelandsNightmareNest]],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Iuno,
                 name=self.tr("Iuno"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldDesorockHighlandI]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyLadyOfTheSea],
+                gather=self.tr("Sliverglow Bloom"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
+                nightmarePurification=[nightmare[I18nText.TheWastelandsNightmareNest]],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lupa,
                 name=self.tr("Lupa"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldMournfellCanyon]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyLionessOfGlory],
+                gather=self.tr("Bloodleaf Viburnum"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Phoebe,
                 name=self.tr("Phoebe"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheFatedConfrontation],
+                tacetSuppression=[field[I18nText.TacetFieldRiccioliIslands], field[I18nText.TacetFieldFagaceaePeninsula]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyLorelei],
+                gather=self.tr("Firecracker Jewelweed"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Brant,
                 name=self.tr("Brant"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldRiccioliIslands]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyDragonOfDirge],
+                gather=self.tr("Golden Fleece"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Phrolova,
                 name=self.tr("Phrolova"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyFenrico],
+                gather=self.tr("\"Afterlife\""),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
-                nightmarePurification=[],
-                enable=False,
+                nightmarePurification=[nightmare[I18nText.FallenGraveNightmareNest]],
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Cartethyia,
                 name=self.tr("Cartethyia"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldMournfellCanyon]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyLionessOfGlory],
+                gather=self.tr("Bamboo Iris"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Zanni,
                 name=self.tr("Zanni"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldRiccioliIslands], field[I18nText.TacetFieldFagaceaePeninsula]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemySentryConstruct],
+                gather=self.tr("Sword Acorus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Ciaccona,
                 name=self.tr("Ciaccona"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldBeohrWaters]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemyDragonOfDirge],
+                gather=self.tr("Golden Fleece"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Cantarella,
                 name=self.tr("Cantarella"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldPenitentsEnd], field[I18nText.TacetFieldBeohrWaters]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyLorelei],
+                gather=self.tr("Seaside Cendrelis"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Roccia,
                 name=self.tr("Roccia"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyLorelei],
+                gather=self.tr("Firecracker Jewelweed"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Carlotta,
                 name=self.tr("Carlotta"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BeyondTheCrimsonCurtain],
+                tacetSuppression=[field[I18nText.TacetFieldFagaceaePeninsula]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemySentryConstruct],
+                gather=self.tr("Sword Acorus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Youhu,
                 name=self.tr("Youhu"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyFallacyOfNoReturn],
+                gather=self.tr("Violet Coral"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lumi,
                 name=self.tr("Lumi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheFatedConfrontation],
+                tacetSuppression=[field[I18nText.TacetFieldTigersMaw]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyThunderingMephis],
+                gather=self.tr("Terraspawn Fungus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Camellya,
                 name=self.tr("Camellya"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyFallacyOfNoReturn],
+                gather=self.tr("Nova"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Shorekeeper,
                 name=self.tr("Shorekeeper"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheFatedConfrontation],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyFallacyOfNoReturn],
+                gather=self.tr("Nova"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Zhezhi,
                 name=self.tr("Zhezhi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldPenitentsEnd]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyLampylumenMyriad],
+                gather=self.tr("Lanternberry"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Changli,
                 name=self.tr("Changli"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheFatedConfrontation],
+                tacetSuppression=[field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyInfernoRider],
+                gather=self.tr("Pavo Plum"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.XiangliYao,
                 name=self.tr("Xiangli Yao"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldTigersMaw]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyTempestMephis],
+                gather=self.tr("Violet Coral"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Jinhsi,
                 name=self.tr("Jinhsi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.TheFatedConfrontation],
+                tacetSuppression=[field[I18nText.TacetFieldWhiningAixsMire]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyMourningAix],
+                gather=self.tr("Loong's Pearl"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Jianxin,
                 name=self.tr("Jianxin"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyFeilianBeringal],
+                gather=self.tr("Lanternberry"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Calcharo,
                 name=self.tr("Calcharo"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldTigersMaw]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyThunderingMephis],
+                gather=self.tr("Iris"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Yinlin,
                 name=self.tr("Yinlin"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldPenitentsEnd]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyMechAbomination],
+                gather=self.tr("Coriolus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Yuanwu,
                 name=self.tr("Yuanwu"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyTempestMephis],
+                gather=self.tr("Terraspawn Fungus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Lingyang,
                 name=self.tr("Lingyang"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldTigersMaw]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfSacrifice], forgery[I18nText.MoonlitGroves]],
+                bossChallenge=boss[I18nText.EnemyLampylumenMyriad],
+                gather=self.tr("Coriolus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Mortefi,
                 name=self.tr("Mortefi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemyInfernoRider],
+                gather=self.tr("Coriolus"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Aalto,
                 name=self.tr("Aalto"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemyFeilianBeringal],
+                gather=self.tr("Wintry Bell"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Jiyan,
                 name=self.tr("Jiyan"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldDesorockHighlandI]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyFeilianBeringal],
+                gather=self.tr("Pecok Flower"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Danjin,
                 name=self.tr("Danjin"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyCrownless],
+                gather=self.tr("Belle Poppy"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Taoqi,
                 name=self.tr("Taoqi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfAdoration], forgery[I18nText.ErodedRuins]],
+                bossChallenge=boss[I18nText.EnemyImpermanenceHeron],
+                gather=self.tr("Iris"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Encore,
                 name=self.tr("Encore"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyInfernoRider],
+                gather=self.tr("Pecok Flower"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Sanhua,
                 name=self.tr("Sanhua"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyLampylumenMyriad],
+                gather=self.tr("Wintry Bell"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Baizhi,
                 name=self.tr("Baizhi"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyLampylumenMyriad],
+                gather=self.tr("Lanternberry"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
-            QResonator(
-                id=I18nText.Rover,
-                name=self.tr("Rover"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
-                tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
+            QRover(
+                id=I18nText.RoverElectro,
+                name=self.tr("Rover: Electro"),
+                weeklyChallenge=weekly[I18nText.SeedOfIllusoryOrigin],
+                tacetSuppression=[field[I18nText.TacetFieldHeartOfFlames]],
+                forgeryChallenge=[forgery[I18nText.WingfallChasm], forgery[I18nText.FallenSanctum]],
+                bossChallenge=None,
+                gather=self.tr("Pecok Flower"),
+                tacetDiscordNest=[nest[I18nText.SimulacrumNexusTacetDiscordNest]],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
+                element=ResourceIcon.qicon("Common/Image/IconElement128/T_IconElementThunder.png"),
+                pid=I18nText.Rover,
+            ),
+            QRover(
+                id=I18nText.RoverAero,
+                name=self.tr("Rover: Aero"),
+                weeklyChallenge=weekly[I18nText.TheWheelOfBrokenFate],
+                tacetSuppression=[field[I18nText.TacetFieldBeohrWaters]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=None,
+                gather=self.tr("Pecok Flower"),
+                tacetDiscordNest=[],
+                nightmarePurification=[],
+                enable=True,
+                element=ResourceIcon.qicon("Common/Image/IconElement128/T_IconElementWind.png"),
+                pid=I18nText.Rover,
+            ),
+            QRover(
+                id=I18nText.RoverHavoc,
+                name=self.tr("Rover: Havoc"),
+                weeklyChallenge=weekly[I18nText.StatueOfTheCrownless],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=None,
+                gather=self.tr("Pecok Flower"),
+                tacetDiscordNest=[],
+                nightmarePurification=[],
+                enable=True,
+                element=ResourceIcon.qicon("Common/Image/IconElement128/T_IconElementDark.png"),
+                pid=I18nText.Rover,
+            ),
+            QRover(
+                id=I18nText.RoverSpectro,
+                name=self.tr("Rover: Spectro"),
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldRiccioliIslands], field[I18nText.TacetFieldFagaceaePeninsula]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=None,
+                gather=self.tr("Pecok Flower"),
+                tacetDiscordNest=[],
+                nightmarePurification=[],
+                enable=True,
+                element=ResourceIcon.qicon("Common/Image/IconElement128/T_IconElementLight.png"),
+                pid=I18nText.Rover,
             ),
             QResonator(
                 id=I18nText.Verina,
                 name=self.tr("Verina"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldCentralPlains], field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.MistyForest], forgery[I18nText.AbyssOfInitiation]],
+                bossChallenge=boss[I18nText.EnemyMourningAix],
+                gather=self.tr("Belle Poppy"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Chixia,
                 name=self.tr("Chixia"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.BellOfArchaicChants],
+                tacetSuppression=[field[I18nText.TacetFieldPortCityOfGuixu]],
+                forgeryChallenge=[forgery[I18nText.AbyssOfConfession], forgery[I18nText.MarigoldWoods]],
+                bossChallenge=boss[I18nText.EnemyInfernoRider],
+                gather=self.tr("Belle Poppy"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
             QResonator(
                 id=I18nText.Yangyang,
                 name=self.tr("Yangyang"),
-                weeklyChallenge='',
-                tacetSuppression=[],
-                forgeryChallenge=[],
-                bossChallenge='',
-                gather='',
+                weeklyChallenge=weekly[I18nText.ChaoticJuncture],
+                tacetSuppression=[field[I18nText.TacetFieldDimForest]],
+                forgeryChallenge=[forgery[I18nText.GardenOfSalvation], forgery[I18nText.FlamingRemnants]],
+                bossChallenge=boss[I18nText.EnemyFeilianBeringal],
+                gather=self.tr("Wintry Bell"),
                 tacetDiscordNest=[],
-                tacetDiscordNestRegion=[],
                 nightmarePurification=[],
-                enable=False,
+                enable=True,
             ),
         ]
 
@@ -1969,15 +2155,25 @@ class DailyWidget(MyScrollArea):
         self.tacetDiscordNestComboBox.setPlaceholderText(self.tr("Not selected"))
         # self.tacetDiscordNestComboBox.setSearchPlaceholderText(self.tr("Echoes dropped in the same region are the same"))
         self.tacetDiscordNestNodes: dict[str, QModelIndex] = {}
+
         # 根节点
         tacetDiscordNestAllModelIndex = self.tacetDiscordNestComboBox.addItem(self.tr("Select all"), userData="All")
         self.tacetDiscordNestNodes["All"] = tacetDiscordNestAllModelIndex
+
+        # 新联邦节点树
+        tacetDiscordNestNewFederationModelIndex = self.tacetDiscordNestComboBox.addItem([self.newFederation] + self.tacetDiscordNestNewFederationIcons, userData=I18nText.NewFederation, parent=tacetDiscordNestAllModelIndex, displayText=self.newFederation)
+        self.tacetDiscordNestNodes[I18nText.NewFederation] = tacetDiscordNestNewFederationModelIndex
+        for item in self.tacetDiscordNestNewFederation:
+            mi = self.tacetDiscordNestComboBox.addItem(item.name, userData=item.id, parent=tacetDiscordNestNewFederationModelIndex)
+            self.tacetDiscordNestNodes[item.id] = mi
+
         # 梦州节点树
         tacetDiscordNestMengzhouModelIndex = self.tacetDiscordNestComboBox.addItem([self.mengzhou] + self.tacetDiscordNestMengzhouIcons, userData=I18nText.Mengzhou, parent=tacetDiscordNestAllModelIndex, displayText=self.mengzhou)
         self.tacetDiscordNestNodes[I18nText.Mengzhou] = tacetDiscordNestMengzhouModelIndex
         for item in self.tacetDiscordNestMengzhou:
             mi = self.tacetDiscordNestComboBox.addItem(item.name, userData=item.id, parent=tacetDiscordNestMengzhouModelIndex)
             self.tacetDiscordNestNodes[item.id] = mi
+
         # 拉海洛节点树
         tacetDiscordNestLahaiRoiModelIndex = self.tacetDiscordNestComboBox.addItem([self.lahaiRoi] + self.tacetDiscordNestLahaiRoiIcons, userData=I18nText.LahaiRoi, parent=tacetDiscordNestAllModelIndex, displayText=self.lahaiRoi)
         self.tacetDiscordNestNodes[I18nText.LahaiRoi] = tacetDiscordNestLahaiRoiModelIndex
@@ -2000,8 +2196,10 @@ class DailyWidget(MyScrollArea):
             self.nightmarePurificationNodes[item.id] = mi
 
         self.activityCheckBox = CheckBox(self.tr("Activity:"), self.container)
+        self.activityCheckBox.installEventFilter(ToolTipFilter(self.activityCheckBox))
+        self.activityCheckBox.setToolTip(self.tr("Supports farming Phantasma Dreamland: Rhapsody"))
         self.activityComboBox = ComboBox(self.container)
-        self.activityComboBox.addItem(self.tr(r"Daily / Weekly Activity, Phantasma Dreamland"), userData="Auto")
+        self.activityComboBox.addItem(self.tr(r"Daily / Weekly Activity, Phantasma Dreamland: Rhapsody"), userData="Auto")
 
         self.mailCheckBox = CheckBox(self.tr("Mail:"), self.container)
         self.mailComboBox = ComboBox(self.container)
@@ -2030,13 +2228,13 @@ class DailyWidget(MyScrollArea):
         self.dailyScheduleTimeEdit.setAccessibleName(self.tr("Scheduled start time"))
 
         # 培养目标
-        self.focusWeeklyChallenge = FocusLabel(self.container)
-        self.focusTacetSuppression = FocusLabel(self.container)
-        self.focusForgeryChallenge = FocusLabel(self.container)
-        self.focusBossChallenge = FocusLabel(self.container)
+        self.focusWeeklyChallenge = FocusWidget(self.container)
+        self.focusTacetSuppression = FocusWidget(self.container)
+        self.focusForgeryChallenge = FocusWidget(self.container)
+        self.focusBossChallenge = FocusWidget(self.container)
         self.focusGather = FocusLabel(self.container)
-        self.focusTacetDiscordNest = FocusLabel(self.container)
-        self.focusNightmarePurification = FocusLabel(self.container)
+        self.focusTacetDiscordNest = FocusWidget(self.container)
+        self.focusNightmarePurification = FocusWidget(self.container)
 
         self.focusResonatorLayout = QHBoxLayout()
         self.focusResonatorTitle = QLabel(self.tr("Resonator: "), self.container)
@@ -2045,12 +2243,19 @@ class DailyWidget(MyScrollArea):
         self.focusResonatorNodes: dict[str, QModelIndex] = {}
         self.focusResonatorNodes["Not selected"] = self.focusResonatorComboBox.addItem(self.tr("Not selected"), userData=None)
         iam = Resonator.id_avatar_mappings()
+        self.resonatorsById = {item.id: item for item in self.resonatorList}
+        roverAvatarIndex = -1
         for item in self.resonatorList:
             if not item.enable:
                 continue
             avatar = None
-            if avatars := iam.get(item.id):
-                avatar = ResourceIcon.qicon("Common/Image/IconRoleHead150", avatars[0])
+            if isinstance(item, QRover) and (avatars := iam.get(item.pid)):
+                if roverAvatarIndex < 0:
+                    roverAvatarIndex = random.randrange(len(avatars))
+                avatar = ResourceIcon.qicon("Common/Image/IconRoleHead150", avatars[roverAvatarIndex])
+            else:
+                if avatars := iam.get(item.id):
+                    avatar = ResourceIcon.qicon("Common/Image/IconRoleHead150", avatars[0])
             mi = self.focusResonatorComboBox.addItem(item.name, userData=item.id, icons=avatar)
             self.focusResonatorNodes[item.id] = mi
 
@@ -2343,6 +2548,15 @@ class DailyWidget(MyScrollArea):
         self.multiAccountCheckBox.toggled.connect(self.dailyAccountRows.setVisible)
         self.multiAccountCheckBox.toggled.connect(self.__updateTacetWaypointEnabled)
         self.dailyAccountRows.changed.connect(self.__onDailyAccountsChanged)
+        # # 仅主动点选（含重复点选）时应用推荐，加载配置时保留手动调整。
+        # self.focusResonatorComboBox.activated.connect(self.__applyResonatorChallenges)
+
+        self.focusWeeklyChallenge.itemClicked.connect(self.__applyFocusWeeklyChallenge)
+        self.focusTacetSuppression.itemClicked.connect(self.__applyFocusTacetSuppression)
+        self.focusForgeryChallenge.itemClicked.connect(self.__applyFocusForgeryChallenge)
+        self.focusBossChallenge.itemClicked.connect(self.__applyFocusBossChallenge)
+        self.focusTacetDiscordNest.itemClicked.connect(self.__applyFocusTacetDiscordNest)
+        self.focusNightmarePurification.itemClicked.connect(self.__applyFocusNightmarePurification)
 
         globalSignal.doubleDropSignal.connect(self.__onDoubleDrop)
 
@@ -2546,11 +2760,14 @@ class DailyWidget(MyScrollArea):
                 saved.append(region)
             return ids
 
+        newFederation = _filter(self.tacetDiscordNestNewFederation, I18nText.NewFederation)
         mengzhou = _filter(self.tacetDiscordNestMengzhou, I18nText.Mengzhou)
         lahaiRoi = _filter(self.tacetDiscordNestLahaiRoi, I18nText.LahaiRoi)
-        if all(x in saved for x in [I18nText.Mengzhou, I18nText.LahaiRoi]):
+        if all(x in saved for x in [I18nText.NewFederation, I18nText.Mengzhou, I18nText.LahaiRoi]):
             saved = ["All"]
         else:
+            if I18nText.NewFederation not in saved:
+                saved.extend(newFederation)
             if I18nText.Mengzhou not in saved:
                 saved.extend(mengzhou)
             if I18nText.LahaiRoi not in saved:
@@ -2559,24 +2776,103 @@ class DailyWidget(MyScrollArea):
         logger.debug(f"tacetDiscordNestMengzhou2: {saved}")
         paramConfig.set(paramConfig.tacetDiscordNest, saved)
 
+    # def __applyResonatorChallenges(self, index: QModelIndex):
+    #     resonator = self.resonatorsById.get(index.data(Qt.ItemDataRole.UserRole))
+    #     if not resonator or not resonator.enable:
+    #         return
+    #
+    #     def selectChallenge(combo, challenge, configItem):
+    #         row = combo.findData(challenge.id) if challenge and challenge.enable else -1
+    #         combo.setCurrentIndex(row)
+    #         if row < 0:
+    #             # 列表控件清空时不会触发 currentIndexChanged。
+    #             paramConfig.set(configItem, None)
+    #
+    #     def selectFirstAvailable(combo, nodes, challenges):
+    #         first = next((nodes[item.id] for item in challenges if item.enable), QModelIndex())
+    #         combo.setCurrentModelIndex(first)
+    #
+    #     selectChallenge(self.weeklyChallengeComboBox, resonator.weeklyChallenge, paramConfig.weeklyChallenge)
+    #     selectChallenge(self.bossChallengeComboBox, resonator.bossChallenge, paramConfig.bossChallenge)
+    #     selectFirstAvailable(self.tacetSuppressionComboBox, self.tacetSuppressionNodes, resonator.tacetSuppression)
+    #     selectFirstAvailable(self.forgeryChallengeComboBox, self.forgeryChallengeNodes, resonator.forgeryChallenge)
+    #     self.tacetDiscordNestComboBox.setSelectedData([item.id for item in resonator.tacetDiscordNest if item.enable])
+    #     self.nightmarePurificationComboBox.setSelectedData(
+    #         [item.id for item in resonator.nightmarePurification if item.enable])
+    #
+    #     # 经验本通用，已有选择时保留。
+    #     if self.simulationChallengeComboBox.currentData() is None:
+    #         self.simulationChallengeComboBox.setCurrentIndex(
+    #             self.simulationChallengeComboBox.findData(I18nText.ResonancePotion))
+
+    def __applyFocusWeeklyChallenge(self, data):
+        row = self.weeklyChallengeComboBox.findData(data.id) if data and data.enable else -1
+        self.weeklyChallengeComboBox.setCurrentIndex(row)
+        if row < 0:
+            # 列表控件清空时不会触发 currentIndexChanged。
+            paramConfig.set(paramConfig.weeklyChallenge, None)
+
+    def __applyFocusTacetSuppression(self, data):
+        index = self.tacetSuppressionNodes.get(data.id)
+        if index:
+            self.tacetSuppressionComboBox.setCurrentModelIndex(index)
+
+    def __applyFocusForgeryChallenge(self, data):
+        index = self.forgeryChallengeNodes.get(data.id)
+        if index:
+            self.forgeryChallengeComboBox.setCurrentModelIndex(index)
+
+    def __applyFocusBossChallenge(self, data):
+        row = self.bossChallengeComboBox.findData(data.id) if data and data.enable else -1
+        self.bossChallengeComboBox.setCurrentIndex(row)
+        if row < 0:
+            # 列表控件清空时不会触发 currentIndexChanged。
+            paramConfig.set(paramConfig.bossChallenge, None)
+
+    def __applyFocusTacetDiscordNest(self, data):
+        self.tacetDiscordNestComboBox.setSelectedData(data)
+
+    def __applyFocusNightmarePurification(self, data):
+        self.nightmarePurificationComboBox.setSelectedData(data.id)
+
     def __updateFocusResonatorInfo(self, resonator_id: str | None):
         for resonator in self.resonatorList:
             if resonator.id != resonator_id:
                 continue
-            self.focusWeeklyChallenge.setText(resonator.weeklyChallenge)
-            self.focusTacetSuppression.setText(", ".join(resonator.tacetSuppression))
-            self.focusForgeryChallenge.setText(", ".join(resonator.forgeryChallenge))
-            self.focusBossChallenge.setText(resonator.bossChallenge)
-            # self.focusGather.setText(self.tr(r"Gather: {}").format(resonator.gather))
-            self.focusTacetDiscordNest.setText(", ".join(resonator.tacetDiscordNestRegion))
-            self.focusNightmarePurification.setText(", ".join(resonator.nightmarePurification))
+            # self.focusWeeklyChallenge.setText(resonator.weeklyChallenge.enemy if resonator.weeklyChallenge else "")
+            # self.focusTacetSuppression.setText(", ".join(x.name for x in resonator.tacetSuppression) if resonator.tacetSuppression else "")
+            # self.focusForgeryChallenge.setText(", ".join(x.name for x in resonator.forgeryChallenge) if resonator.forgeryChallenge else "")
+            # self.focusBossChallenge.setText(resonator.bossChallenge.name if resonator.bossChallenge else "")
+            # self.focusGather.setText(self.tr("Gather: {}").format(resonator.gather) if resonator.gather else "")
+            # self.focusTacetDiscordNest.setText(resonator.tacetDiscordNest[0].region if resonator.tacetDiscordNest else "")
+            # self.focusNightmarePurification.setText(", ".join(x.name for x in resonator.nightmarePurification) if resonator.nightmarePurification else "")
+
+            self.focusWeeklyChallenge.setItem(
+                [FocusData(resonator.weeklyChallenge.enemy, resonator.weeklyChallenge)] if resonator.weeklyChallenge else [])
+
+            self.focusTacetSuppression.setItem(
+                [FocusData(x.name, x) for x in resonator.tacetSuppression] if resonator.tacetSuppression else [])
+
+            self.focusForgeryChallenge.setItem(
+                [FocusData(x.name, x) for x in resonator.forgeryChallenge] if resonator.forgeryChallenge else [])
+
+            self.focusBossChallenge.setItem(
+                [FocusData(resonator.bossChallenge.name, resonator.bossChallenge)] if resonator.bossChallenge else [])
+
+            regionIds = {(x.region, x.region_id) for x in resonator.tacetDiscordNest}
+            self.focusTacetDiscordNest.setItem(
+                [FocusData(x[0], x[1]) for x in regionIds] if resonator.tacetDiscordNest else [])
+
+            self.focusNightmarePurification.setItem(
+                [FocusData(x.name, x) for x in resonator.nightmarePurification] if resonator.nightmarePurification else [])
+
             return
 
         self.focusWeeklyChallenge.clear()
         self.focusTacetSuppression.clear()
         self.focusForgeryChallenge.clear()
         self.focusBossChallenge.clear()
-        # self.focusGather.clear()
+        self.focusGather.clear()
         self.focusTacetDiscordNest.clear()
         self.focusNightmarePurification.clear()
 

@@ -26,7 +26,6 @@ def _custom_logging_format(formatter: logging.Formatter, record: logging.LogReco
     """
     # noinspection PyProtectedMember
     match = RE_CUSTOM_LINENO.search(formatter._style._fmt)  # 提取占位符中的数字
-    # TODO filename再短些，将中间一段字符缩减为三个点表示
     custom_filename = os.path.splitext(record.filename)[0]
     custom_func_name = record.funcName
     if match:

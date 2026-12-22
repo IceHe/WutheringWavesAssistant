@@ -2,7 +2,7 @@
 
 import logging
 
-from src.config.config import CombatBackend
+from src.config.config import CombatBackend, ConfigSnapshot
 from src.core.combat.combat_system import CombatSystem
 
 logger = logging.getLogger(__name__)
@@ -10,6 +10,8 @@ logger = logging.getLogger(__name__)
 
 def combat_backend(spec) -> CombatBackend:
     options = getattr(spec, "user_config", None) or {}
+    if isinstance(options, ConfigSnapshot):
+        return options.rebuild().game.combatBackend
     return CombatBackend(options.get("Game", {}).get("CombatBackend", CombatBackend.WWA))
 
 

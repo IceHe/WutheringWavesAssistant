@@ -455,6 +455,19 @@ class ExploreWorkflow(AbstractWorkflow):
             I18nText.PickBloomOfHearkening,
             I18nText.PickMiasmicBranch,
             I18nText.PickReverieLily,
+            # 4.0
+            I18nText.PickCaltropUrchin,
+            I18nText.PickTumbleglobe,
+            I18nText.PickTongueBloomstalk,
+            I18nText.PickCoralSalt,
+            I18nText.PickButterfruit,
+            I18nText.PickNightwatchGinseng,
+            I18nText.PickAbyssalHorror,
+            I18nText.PickAngelMirage,
+            I18nText.PickBloodAndMarrow,
+            I18nText.PickLuckyGold,
+            I18nText.PickInverseCrystal,
+            I18nText.PickShellCreditX20,
             # 通用
             I18nText.PickSilverBandedLizard,
             I18nText.PickAzureLizard,
@@ -845,6 +858,7 @@ class ExploreWorkflow(AbstractWorkflow):
         ):
             logger.info(f"Autoplay")
             ui.click_point(icon_point)
+            ui.sleep(0.5)
             return True
         return False
 
@@ -865,6 +879,7 @@ class ExploreWorkflow(AbstractWorkflow):
             logger.info(f"Dialogue")
             ui.sleep(1.5)
             ui.pick_up()
+            ui.sleep(1.0)
             return True
         return False
 

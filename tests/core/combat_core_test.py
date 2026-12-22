@@ -6,7 +6,7 @@ import pytest
 from src.core.combat.combat_core import TeamMemberSelector
 from src.core.combat.combat_system import CombatSystem
 from src.core.combat.resonator.encore import Encore
-from src.core.contexts import Context
+from src.core.workflow import NodeContext
 from src.core.injector import Container
 from src.core.interface import ControlService, WindowService, ImgService
 from src.util import img_util, file_util
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @pytest.fixture(scope="module")
 def context():
     logger.debug("\n")
-    context = Context()
+    context = NodeContext()
     return context
 
 

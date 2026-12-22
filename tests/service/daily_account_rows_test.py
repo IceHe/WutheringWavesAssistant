@@ -207,7 +207,7 @@ class DailyAccountRowsTest(unittest.TestCase):
             event, spec, _ = args
 
             def start():
-                config = Config.from_dict(spec.user_config).daily
+                config = spec.user_config.rebuild().daily
                 submissions.append((parse_daily_account_suffixes(config.accountSuffixes),
                                     config.accountTacetSuppression, config.accountForgeryChallenge,
                                     config.accountTacetDiscordNest,
@@ -217,7 +217,7 @@ class DailyAccountRowsTest(unittest.TestCase):
 
             return Mock(start=start)
 
-        monitor = Mock(game_path="game.exe", launch_info=None)
+        monitor = Mock(game_path="game.exe", game_launch=None)
         with (
             patch.object(file_util, "get_temp_config", return_value=path),
             patch("src.controller.main_controller.ProcessBridge"),

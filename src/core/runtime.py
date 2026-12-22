@@ -5,7 +5,7 @@ from functools import cached_property
 from pathlib import Path
 
 from src.config.config import (
-    Config,
+    Config, ConfigSnapshot,
     BossConfig,
     DailyConfig,
     GameConfig,
@@ -113,6 +113,7 @@ class DailyRuntimeConfig:
         self.__init_nightmarePurification()
 
     def __init_weeklyChallenge(self):
+        self.anchorThatDefinesTheEra: bool = self._cfg.weeklyChallenge == I18nText.AnchorThatDefinesTheEra
         self.ordinanceOfTheInevitable: bool = self._cfg.weeklyChallenge == I18nText.OrdinanceOfTheInevitable
         self.courtOfShackledSouls: bool = self._cfg.weeklyChallenge == I18nText.CourtOfShackledSouls
         self.seedOfIllusoryOrigin: bool = self._cfg.weeklyChallenge == I18nText.SeedOfIllusoryOrigin
@@ -131,6 +132,8 @@ class DailyRuntimeConfig:
         self.shellCredit: bool = self._cfg.simulationChallenge == I18nText.ShellCredit
 
     def __init_bossChallenge(self):
+        self.enemyPolemos: bool = self._cfg.bossChallenge == I18nText.EnemyPolemos
+        self.enemyCeto: bool = self._cfg.bossChallenge == I18nText.EnemyCeto
         self.enemyCalamityEffigy: bool = self._cfg.bossChallenge == I18nText.EnemyCalamityEffigy
         self.enemyMyriadSnareRustfireChassis: bool = self._cfg.bossChallenge == I18nText.EnemyMyriadSnareRustfireChassis
         self.enemyNightmareAdamSmasher: bool = self._cfg.bossChallenge == I18nText.EnemyNightmareAdamSmasher
@@ -179,6 +182,8 @@ class DailyRuntimeConfig:
         else:
             nests = []
         _all = "All"
+        self.dustPlainsTacetDiscordNest: bool = any(
+            x in nests for x in [_all, I18nText.NewFederation, I18nText.DustPlainsTacetDiscordNest])
         self.simulacrumNexusTacetDiscordNest: bool = any(
             x in nests for x in [_all, I18nText.Mengzhou, I18nText.SimulacrumNexusTacetDiscordNest])
         self.southernYuanHillsTacetDiscordNest: bool = any(
@@ -423,6 +428,8 @@ class RuntimeConfig:
             # gui提交的任务都有，pytest等提交的可能没有
             logger.warning(f"Using default config because cfg is: '{cfg}'")
             cfg = Config.load_user_config()
+        elif isinstance(cfg, ConfigSnapshot):
+            cfg = cfg.rebuild()
         elif isinstance(cfg, dict):
             cfg = Config.from_dict(cfg)
         elif isinstance(cfg, str):
