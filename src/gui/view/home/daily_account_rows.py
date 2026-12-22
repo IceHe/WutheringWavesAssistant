@@ -1,11 +1,11 @@
 from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter, QPalette, QPen
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton,
-                               QVBoxLayout, QWidget)
-from qfluentwidgets import (BodyLabel, CheckBox, ComboBox, FluentIcon, IconWidget, LineEdit, MessageBoxBase, PushButton,
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from qfluentwidgets import (BodyLabel, CheckBox, FluentIcon, IconWidget, LineEdit, MessageBoxBase, PushButton,
                            SimpleCardWidget, SubtitleLabel, SwitchButton, ToolButton, TransparentToolButton)
 
 from src.config.config import TacetNestSelection, normalize_daily_account_suffix, split_daily_account_suffixes
+from src.gui.components.my_tree_combo_box import IconTreeComboBox
 
 
 _ROW_MIME = "application/x-wwa-daily-account-row"
@@ -45,21 +45,14 @@ class _DragHandle(BodyLabel):
         super().mouseReleaseEvent(event)
 
 
-class _AccountComboBox(ComboBox):
+class _AccountComboBox(IconTreeComboBox):
     def __init__(self, parent):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(80)
-
-    def setText(self, text):
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        contents = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self)
-        QPushButton.setText(self, self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, contents.width()))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.setText(self.currentText())
+        self.setShowParentPath(False)
+        self.setChildIndentation(15)
+        self.setAutoWidth(True)
 
 
 class _AccountRow(SimpleCardWidget):
@@ -163,8 +156,7 @@ class DailyAccountRows(QWidget):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._dungeons = dungeons
-        self._forgeries = {item.id: f"{item.name} - {item.weapon} - {item.region}"
-                           for item in forgeries if item.enable}
+        self._forgeries = {item.id: item for item in forgeries}
         self._nests = {item.id: f"{item.name} - {item.region}" for item in nests if item.enable}
         self._drop_before = None
         self.rows_layout = QVBoxLayout()
@@ -223,32 +215,35 @@ class DailyAccountRows(QWidget):
         row.remove.setAccessibleName(self.tr("Remove account"))
         row.remove.setToolTip(self.tr("Remove account"))
         row.suffix.setText(suffix)
-        row.dungeon.addItem(self.tr("Use global setting"), userData=None)
-        for item in self._dungeons:
-            row.dungeon.addItem(f"{item.name} - {item.region}", userData=item.id)
-            row.dungeon.setItemEnabled(row.dungeon.count() - 1, item.enable)
-        if dungeon is not None:
-            index = row.dungeon.findData(dungeon)
-            if index < 0:
-                row.dungeon.addItem(dungeon, userData=dungeon)
-                index = row.dungeon.count() - 1
-            row.dungeon.setCurrentIndex(index)
-        row.forgery.addItem(self.tr("Use global setting"), userData=None)
-        for dungeon_id, label in self._forgeries.items():
-            row.forgery.addItem(label, userData=dungeon_id)
-        if forgery is not None:
-            index = row.forgery.findData(forgery)
-            if index < 0:
-                row.forgery.addItem(forgery, userData=forgery)
-                index = row.forgery.count() - 1
-            row.forgery.setCurrentIndex(index)
+        self._populate_challenges(row.dungeon, self._dungeons, dungeon, lambda item: item.name)
+        self._populate_challenges(row.forgery, self._forgeries.values(), forgery,
+                                  lambda item: f"{item.name} - {item.weapon}")
         row.suffix.textChanged.connect(self.changed)
         row.enabled_switch.checkedChanged.connect(self.changed)
-        row.dungeon.currentIndexChanged.connect(self.changed)
-        row.forgery.currentIndexChanged.connect(self.changed)
+        row.dungeon.currentModelIndexChanged.connect(self.changed)
+        row.forgery.currentModelIndexChanged.connect(self.changed)
         row.remove.clicked.connect(lambda: self._remove_row(row))
         self.rows_layout.addWidget(row)
         return row
+
+    def _populate_challenges(self, combo, items, selection, label):
+        inherited = combo.addItem(self.tr("Use global setting"))
+        regions = {}
+        nodes = {}
+        for item in items:
+            if item.region not in regions:
+                regions[item.region] = combo.addItem(item.region)
+            index = combo.addItem(label(item), parent=regions[item.region], userData=item.id, icons=item.icons)
+            combo.setItemEnabled(index, item.enable)
+            nodes[item.id] = index
+
+        if selection is None:
+            index = inherited
+        elif selection in nodes:
+            index = nodes[selection]
+        else:
+            index = combo.addItem(selection, userData=selection)
+        combo.setCurrentModelIndex(index)
 
     def _nest_summary(self, selection):
         if selection is None:
@@ -335,7 +330,8 @@ class DailyAccountRows(QWidget):
                     raise ValueError(self.tr("Choose a valid Tacet Field on row {row}.").format(row=index))
                 overrides[suffix] = dungeon
             if forgery is not None:
-                if enabled and forgery_enabled and forgery not in self._forgeries:
+                if (enabled and forgery_enabled
+                        and (forgery not in self._forgeries or not self._forgeries[forgery].enable)):
                     raise ValueError(self.tr("Choose a valid weapon and skill materials challenge on row {row}.")
                                      .format(row=index))
                 forgery_overrides[suffix] = forgery

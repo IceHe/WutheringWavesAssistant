@@ -796,6 +796,13 @@ def doActivityWeekly(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[b
     # 领取活跃点奖励
     res_claim = __doClaimActivityPts(ctx, local, 7, 1000)
 
+    if ctx.runtime.cfg.daily.skipPhantasmaDreamland:
+        logger.info("Skipping Phantasma Dreamland")
+        if res_claim:
+            fsm.complete()
+            return True
+        return _fail()
+
     # 点击幻梦游园·狂想
     if not ui.wait().until(lambda: ui.snapshot().click_text(
             ctx.tr(I18nText.PhantasmaDreamlandRhapsody), delay=0.2, times=2, interval=0.2)):

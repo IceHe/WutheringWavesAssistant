@@ -10,13 +10,14 @@ from src.core.i18n import I18nText
 
 class DailyAccountRowsTest(unittest.TestCase):
     def test_daily_rows_use_drop_order_and_preserve_each_account_selection(self):
-        from PySide6.QtCore import QPointF, QTranslator
+        from PySide6.QtCore import QPointF, Qt, QTranslator
         from PySide6.QtWidgets import QApplication, QDialog
         from qfluentwidgets import CheckBox, SwitchButton
 
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             app = QApplication.instance() or QApplication([])
         from src.gui.common.config import paramConfig
+        from src.gui.components.my_tree_combo_box import IconTreeComboBox
         from src.gui.view.home.daily import DailyWidget
         from src.gui.view.home.daily_account_rows import _NestSelectionDialog
 
@@ -63,12 +64,34 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertTrue(first.forgery_checkbox.isChecked())
                 self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, {}, [], [], []))
 
+                def select(combo, dungeon_id):
+                    model = combo.model()
+                    if dungeon_id is None:
+                        index = model.index(0, 0)
+                    else:
+                        matches = model.match(model.index(0, 0), Qt.ItemDataRole.UserRole, dungeon_id, 1,
+                                              Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
+                        index = matches[0]
+                    combo.setCurrentModelIndex(index)
+
                 stillness, flames = I18nText.TacetFieldHeartOfStillness, I18nText.TacetFieldHeartOfFlames
-                first.dungeon.setCurrentIndex(first.dungeon.findData(stillness))
-                second.dungeon.setCurrentIndex(second.dungeon.findData(flames))
+                select(first.dungeon, stillness)
+                select(second.dungeon, flames)
                 wingfall, silent = I18nText.WingfallChasm, I18nText.SilentChasm
-                first.forgery.setCurrentIndex(first.forgery.findData(wingfall))
-                second.forgery.setCurrentIndex(second.forgery.findData(silent))
+                select(first.forgery, wingfall)
+                select(second.forgery, silent)
+                for combo, source, source_index in (
+                    (first.dungeon, widget.tacetSuppressionComboBox, widget.tacetSuppressionNodes[stillness]),
+                    (first.forgery, widget.forgeryChallengeComboBox, widget.forgeryChallengeNodes[wingfall]),
+                ):
+                    self.assertIsInstance(combo, IconTreeComboBox)
+                    self.assertTrue(combo.isAutoWidth())
+                    actual_icons = combo.itemIcons(combo.currentModelIndex())
+                    expected_icons = source.itemIcons(source_index)
+                    self.assertTrue(actual_icons and all(not icon.isNull() for icon in actual_icons))
+                    self.assertEqual([icon.cacheKey() for icon in actual_icons],
+                                     [icon.cacheKey() for icon in expected_icons])
+                    self.assertEqual(combo.currentModelIndex().parent().data(), source_index.parent().data())
                 first.dungeon_checkbox.click()
                 second.forgery_checkbox.click()
                 self.assertFalse(first.dungeon.isEnabled())
@@ -165,7 +188,7 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertTrue(last.dungeon.isEnabled())
                 self.assertEqual(last.dungeon.currentData(), stillness)
                 self.assertEqual(Config.load(path).daily.accountTacetSuppressionDisabledSuffixes, [])
-                last.forgery.setCurrentIndex(0)
+                select(last.forgery, None)
                 self.assertEqual(Config.load(path).daily.accountForgeryChallenge, {"9892": silent})
                 row.enabled_switch.indicator.click()
                 self.assertTrue(reopened.task.validate().success)
@@ -185,11 +208,11 @@ class DailyAccountRowsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "9892"):
                     editor.configuration(require_minimum=True)
                 row.suffix.setText("")
-                row.dungeon.setCurrentIndex(1)
+                select(row.dungeon, stillness)
                 with self.assertRaises(ValueError):
                     editor.configuration(require_minimum=True)
                 row.suffix.setText("0063")
-                row.dungeon.setCurrentIndex(0)
+                select(row.dungeon, None)
                 self.assertTrue(editor.configuration(require_minimum=True)[0].startswith("0063"))
                 row.remove.click()
                 self.assertEqual(Config.load(path).daily.accountSuffixes, "9892, 6663")

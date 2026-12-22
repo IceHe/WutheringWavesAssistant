@@ -2200,6 +2200,7 @@ class DailyWidget(MyScrollArea):
         self.activityCheckBox.setToolTip(self.tr("Supports farming Phantasma Dreamland: Rhapsody"))
         self.activityComboBox = ComboBox(self.container)
         self.activityComboBox.addItem(self.tr(r"Daily / Weekly Activity, Phantasma Dreamland: Rhapsody"), userData="Auto")
+        self.skipPhantasmaDreamlandCheckBox = CheckBox(self.tr("Skip Phantasma Dreamland"), self.container)
 
         self.mailCheckBox = CheckBox(self.tr("Mail:"), self.container)
         self.mailComboBox = ComboBox(self.container)
@@ -2440,6 +2441,8 @@ class DailyWidget(MyScrollArea):
         row += 1
         self.gridLayout.addWidget(self.activityCheckBox, row, 1)
         self.gridLayout.addWidget(self.activityComboBox, row, 2)
+        row += 1
+        self.gridLayout.addWidget(self.skipPhantasmaDreamlandCheckBox, row, 2)
         # self.gridLayout.addWidget(self.activitySettingButton, row, 2)
 
         row += 1
@@ -2504,6 +2507,8 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.tacetDiscordNestOpen, checked))
         self.activityCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.activityOpen, checked))
+        self.skipPhantasmaDreamlandCheckBox.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.skipPhantasmaDreamland, checked))
         self.mailCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.mailOpen, checked))
         self.pioneerPodcastCheckBox.toggled.connect(
@@ -2570,6 +2575,7 @@ class DailyWidget(MyScrollArea):
         self.tacetSuppressionRewardWaypointCheckBox.setChecked(paramConfig.get(paramConfig.tacetSuppressionRewardWaypoint))
         self.tacetDiscordNestCheckBox.setChecked(paramConfig.get(paramConfig.tacetDiscordNestOpen))
         self.activityCheckBox.setChecked(paramConfig.get(paramConfig.activityOpen))
+        self.skipPhantasmaDreamlandCheckBox.setChecked(paramConfig.get(paramConfig.skipPhantasmaDreamland))
         self.mailCheckBox.setChecked(paramConfig.get(paramConfig.mailOpen))
         self.pioneerPodcastCheckBox.setChecked(paramConfig.get(paramConfig.pioneerPodcastOpen))
         self.startGameCheckBox.setChecked(paramConfig.get(paramConfig.startGame))
@@ -2698,6 +2704,7 @@ class DailyWidget(MyScrollArea):
 
         self.activityComboBox.setCurrentIndex(0)
         self.activityCheckBox.setChecked(False)
+        self.skipPhantasmaDreamlandCheckBox.setChecked(False)
 
         self.mailComboBox.setCurrentIndex(0)
         self.mailCheckBox.setChecked(False)

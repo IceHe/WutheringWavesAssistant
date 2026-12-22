@@ -2047,6 +2047,11 @@
         <translation>日活、周活、幻梦游园·狂想</translation>
     </message>
     <message>
+        <location filename="../../view/home/daily.py" line="2005"/>
+        <source>Skip Phantasma Dreamland</source>
+        <translation>跳过幻梦游园</translation>
+    </message>
+    <message>
         <location filename="../../view/home/daily.py" line="2197"/>
         <source>Mail:</source>
         <translation>邮件:</translation>

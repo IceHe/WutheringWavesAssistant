@@ -200,6 +200,7 @@ class ParamConfig(QConfig):
     tacetDiscordNestOpen = ConfigItem("Daily", "TacetDiscordNestOpen", False, BoolValidator())
     activity = ConfigItem("Daily", "Activity", "Auto")
     activityOpen = ConfigItem("Daily", "ActivityOpen", False, BoolValidator())
+    skipPhantasmaDreamland = ConfigItem("Daily", "SkipPhantasmaDreamland", False, BoolValidator())
     mail = ConfigItem("Daily", "Mail", "Auto")
     mailOpen = ConfigItem("Daily", "MailOpen", False, BoolValidator())
     pioneerPodcast = ConfigItem("Daily", "PioneerPodcast", "Auto")

@@ -91,6 +91,7 @@ class DailyRuntimeConfig:
         self.activity: bool = bool(cfg.activity)
         self.activityOpen: bool = bool(cfg.activityOpen)
         self.activityWeeklyOpen: bool = True
+        self.skipPhantasmaDreamland: bool = cfg.skipPhantasmaDreamland
         self.mail: bool = bool(cfg.mail)
         self.mailOpen: bool = bool(cfg.mailOpen)
         self.pioneerPodcast: bool = bool(cfg.pioneerPodcast)

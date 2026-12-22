@@ -98,6 +98,7 @@ class DailyConfig(ConfigBase):
     activity: str | None = None
     activityOpen: bool | None = None
     activityWeeklyOpen: bool | None = None
+    skipPhantasmaDreamland: bool = False
     mail: str | None = None
     mailOpen: bool | None = None
     pioneerPodcast: str | None = None
