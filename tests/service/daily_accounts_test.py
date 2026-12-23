@@ -481,7 +481,9 @@ class DailyAccountConfigTest(unittest.TestCase):
         simulacrum = I18nText.SimulacrumNexusTacetDiscordNest
         southern = I18nText.SouthernYuanHillsTacetDiscordNest
         stagnant = I18nText.StagnantRunTacetDiscordNest
-        overrides = {"1001": "All", "1002": [stagnant], "a12b": [simulacrum, stagnant], "1004": []}
+        dust_plains = I18nText.DustPlainsTacetDiscordNest
+        overrides = {"1001": "All", "1002": [stagnant], "a12b": [simulacrum, stagnant], "1004": [],
+                     "1006": [dust_plains]}
         ctx = NodeContext()
         for global_enabled in (True, False):
             ctx.runtime.cfg = RuntimeConfig(Config.from_dict({"Daily": {
@@ -493,12 +495,26 @@ class DailyAccountConfigTest(unittest.TestCase):
             for suffix, expected in (
                 ("1001", list(Dungeon.TacetDiscordNest)), ("1002", [stagnant]),
                 ("A12B", [simulacrum, stagnant]), ("1004", []), ("1005", inherited), (None, inherited),
+                ("1006", [dust_plains]),
             ):
                 with self.subTest(global_enabled=global_enabled, suffix=suffix):
                     local = DailyWorkflow(ctx, account_suffix=suffix).local
                     self.assertEqual([nest.name for nest in local.tacetDiscordNestFSM.children if nest.is_active],
                                      expected)
                     self.assertEqual(doMaterialCollection(ctx, local), I18nText.TacetDiscordNest if expected else None)
+
+    def test_account_inherits_new_federation_nest_from_global_selection(self):
+        dust_plains = I18nText.DustPlainsTacetDiscordNest
+        simulacrum = I18nText.SimulacrumNexusTacetDiscordNest
+        for selection, expected in (
+            (I18nText.NewFederation, {dust_plains}),
+            ([I18nText.NewFederation, simulacrum], {dust_plains, simulacrum}),
+        ):
+            with self.subTest(selection=selection):
+                cfg = RuntimeConfig(Config.from_dict({"Daily": {
+                    "TacetDiscordNest": selection, "TacetDiscordNestOpen": True,
+                }}))
+                self.assertEqual(cfg.daily.tacet_discord_nests("1001"), expected)
 
     def test_workflow_chooses_one_account_field_and_uses_global_fallback(self):
         from src.service.daily_workflow import DailyWorkflow

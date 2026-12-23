@@ -117,13 +117,18 @@ class DailyAccountRowsTest(unittest.TestCase):
                     dialog.checks[simulacrum].click()
 
                 simulacrum = I18nText.SimulacrumNexusTacetDiscordNest
-                stagnant = I18nText.StagnantRunTacetDiscordNest
+                dust_plains = I18nText.DustPlainsTacetDiscordNest
                 edit_nests(first, lambda dialog: dialog.select_all.click())
                 edit_nests(second, choose_one)
                 self.assertEqual(Config.load(path).daily.accountTacetDiscordNest["9892"], [simulacrum])
-                edit_nests(second, lambda dialog: dialog.checks[stagnant].click())
+                def choose_dust_plains(dialog):
+                    checkbox = dialog.checks[dust_plains]
+                    self.assertIn("荒弃平原残象聚落", checkbox.text())
+                    checkbox.click()
+
+                edit_nests(second, choose_dust_plains)
                 edit_nests(third, lambda dialog: dialog.skip.click())
-                selected_nests = {"6663": "All", "9892": [simulacrum, stagnant], "917A": []}
+                selected_nests = {"6663": "All", "9892": [dust_plains, simulacrum], "917A": []}
                 second.enabled_switch.indicator.click()
                 app.processEvents()
                 self.assertLess(first.handle.geometry().right(), first.enabled_switch.geometry().left())
@@ -217,7 +222,7 @@ class DailyAccountRowsTest(unittest.TestCase):
                 row.remove.click()
                 self.assertEqual(Config.load(path).daily.accountSuffixes, "9892, 6663")
                 self.assertEqual(Config.load(path).daily.accountTacetDiscordNest,
-                                 {"6663": "All", "9892": [simulacrum, stagnant]})
+                                 {"6663": "All", "9892": [dust_plains, simulacrum]})
 
     def assert_submission_order(self, path, saved):
         from src import application

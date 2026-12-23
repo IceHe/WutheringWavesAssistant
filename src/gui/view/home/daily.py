@@ -2269,7 +2269,7 @@ class DailyWidget(MyScrollArea):
 
         self.multiAccountCheckBox = CheckBox(self.tr("Multi-account dailies"), self.container)
         self.multiAccountCheckBox.setToolTip(self.tr("Run dailies in the listed order using saved game accounts."))
-        nests = self.tacetDiscordNestMengzhou + self.tacetDiscordNestLahaiRoi
+        nests = self.tacetDiscordNestNewFederation + self.tacetDiscordNestMengzhou + self.tacetDiscordNestLahaiRoi
         self.dailyAccountRows = DailyAccountRows(
             self.tacetSuppressionList, self.forgeryChallengeList, nests, self.container)
 

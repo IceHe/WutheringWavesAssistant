@@ -205,12 +205,15 @@ class DailyRuntimeConfig:
         if not self._cfg.tacetDiscordNestOpen:
             return set()
         selection = self._cfg.tacetDiscordNest
-        region = {
+        selected = {selection} if isinstance(selection, str) else set(selection or [])
+        regions = {
+            I18nText.NewFederation: I18nText.GuidebookNewFederation,
             I18nText.Mengzhou: I18nText.GuidebookMengzhou,
             I18nText.LahaiRoi: I18nText.GuidebookLahaiRoi,
-        }.get(selection)
+        }
+        selected_regions = {region for key, region in regions.items() if key in selected}
         return {nest.id for nest in Dungeon.TacetDiscordNest.values()
-                if selection == "All" or selection == nest.id or (region and nest.region == region)}
+                if "All" in selected or nest.id in selected or nest.region in selected_regions}
 
     def __repr__(self):
         return f"{self.__class__.__name__}({self.__dict__})"
