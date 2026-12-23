@@ -4,6 +4,8 @@ import logging
 import threading
 import time
 
+import win32gui
+
 from src.core.combat.combat_core import BaseResonator
 from src.core.combat.combat_system import CombatSystem
 from src.core.exceptions import StopError
@@ -15,7 +17,7 @@ from .vision import template_index
 
 logger = logging.getLogger(__name__)
 
-_FOREGROUND_GRACE_SECONDS = 1.0
+_FOREGROUND_GRACE_SECONDS = 3.0
 
 
 class _CombatFocusLost(StopError):
@@ -137,10 +139,12 @@ class OKWWCombatSystem:
                         self._run_rotation(hints, reset_camera)
                     except _CombatFocusLost:
                         runtime.release_inputs()
-                        logger.info("OKWW combat waiting for the game window to regain focus")
+                        logger.info("OKWW combat waiting for the game window to regain focus (game hwnd=%s, foreground hwnd=%s)",
+                                    self._window.window, win32gui.GetForegroundWindow())
                         if not self._wait_for_foreground():
                             logger.info("OKWW combat paused: game window stayed out of the foreground")
                             break
+                        logger.info("OKWW combat resumed after the game window regained focus")
             except StopError:
                 pass
             except NotInCombatException as error:

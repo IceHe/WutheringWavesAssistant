@@ -120,6 +120,15 @@ class OKWWTargetRecovery:
         self._next_attempt = now + 0.5
         return True
 
+    def delay_retry(self, now):
+        self.reset()
+        self._started_at = now + 2.0
+        self._next_attempt = self._started_at
+
+    @property
+    def in_progress(self):
+        return self._started_at is not None
+
 
 class ExploreCombatFrames:
     """Remember the combat worker's most recent full frame for the exploration poller."""

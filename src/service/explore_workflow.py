@@ -572,16 +572,26 @@ class ExploreWorkflow(AbstractWorkflow):
         poll_combat = self._poll_okww_combat if use_okww else self._poll_combat
         idx = 0
         last_pickup_task_limit = 0
+        foreground_lost = False
 
         while ui.is_set():
             try:
                 if not self._is_foreground_window(refresh=self.foreground_window_limiter() == 0):
+                    foreground_lost = True
                     with self.combat_lock:
                         if self._automatic_combat and not use_okww:
                             self._stop_combat()
                             self._encounter.handled = False
                     ui.sleep(0.3)
                     continue
+
+                if use_okww and foreground_lost:
+                    with self.combat_lock:
+                        self._target_recovery.reset()
+                        if cfg.autoCombatOnEngage:
+                            self._okww_recheck_until = time.monotonic() + OKWW_RECHECK_SECONDS
+                    logger.info("Explore combat: game window regained focus")
+                foreground_lost = False
 
                 img = None
                 # The idle loop already sleeps for 0.1s. Poll once per pass just after OKWW stops.
@@ -1002,7 +1012,8 @@ class ExploreWorkflow(AbstractWorkflow):
                 if fighting:
                     self._recheck_after_okww_combat()
                 else:
-                    self._encounter.handled = True
+                    # A lock can appear later while the same health bar stays visible.
+                    recovery.delay_retry(now)
                 return
             if (cues.hud_visible and (fighting or cues.enemy_bar) and self.ui.is_set()
                     and self._is_foreground_window() and recovery.can_click(now)):
@@ -1099,7 +1110,8 @@ class ExploreWorkflow(AbstractWorkflow):
             return True
         try:
             with self.combat_lock:
-                if ((self.combat_system is not None or time.monotonic() < self._okww_recheck_until)
+                if ((self.combat_system is not None or time.monotonic() < self._okww_recheck_until
+                     or self._target_recovery.in_progress)
                         and self._is_foreground_window()):
                     self._stop_combat_from_hotkey("ESC")
         except KeyboardInterrupt:

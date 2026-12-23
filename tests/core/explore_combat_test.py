@@ -196,17 +196,30 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.backend.start.assert_called_once()
         self.target_input.click.assert_not_called()
 
-    def test_okww_failed_initial_lock_is_suppressed_for_current_encounter(self):
+    def test_okww_starts_when_lock_appears_after_initial_timeout(self):
         bar = CombatCues(True, enemy_bar=True)
         self.poll_okww(bar, 10.0)
         self.poll_okww(bar, 10.25)
         self.poll_okww(bar, 13.5)
         self.poll_okww(CombatCues(True, locked=True), 13.75)
+        self.backend.start.assert_called_once_with(600, reset_camera=False)
+
+    def test_okww_retries_missed_lock_after_cooldown_and_escape_cancels_retry(self):
+        bar = CombatCues(True, enemy_bar=True)
+        self.poll_okww(bar, 10.0)
+        self.poll_okww(bar, 10.25)
+        self.poll_okww(bar, 13.5)
+        self.poll_okww(bar, 14.0)
+        self.target_input.click.assert_called_once()
+        self.poll_okww(bar, 15.5)
+        self.assertEqual(self.target_input.click.call_count, 2)
+
+        with patch("src.service.explore_workflow.time.monotonic", return_value=15.6):
+            self.workflow._on_press(None, True)
+        self.poll_okww(bar, 16.0)
+        self.poll_okww(CombatCues(True, locked=True), 16.25)
         self.backend.start.assert_not_called()
-        self.poll_okww(CombatCues(True), 17.0)
-        self.poll_okww(CombatCues(True, locked=True), 17.5)
-        self.poll_okww(CombatCues(True, locked=True), 17.75)
-        self.backend.start.assert_called_once()
+        self.assertEqual(self.target_input.click.call_count, 2)
 
     def test_detection_follows_task_backend_and_keeps_wwa_poll_limiter(self):
         cases = (
@@ -304,6 +317,16 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.workflow._run_explore(self.cfg)
         self.backend.stop.assert_not_called()
         self.workflow.ui.grap.assert_not_called()
+
+    def test_okww_polls_immediately_on_focus_return(self):
+        self.workflow.ctx.spec = TaskSpec(user_config={"Game": {"CombatBackend": "OKWW"}})
+        self.workflow.ui.is_set.side_effect = [True, True, False]
+        self.workflow.ctx.window_service.is_foreground_window.side_effect = [False, False, True]
+        self.workflow._combat_limiter = Mock(return_value=0.2)
+        with patch.object(self.workflow, "_poll_okww_combat") as poll:
+            self.workflow._run_explore(self.cfg)
+        poll.assert_called_once()
+        self.workflow.ui.grap.assert_called_once()
 
     def test_hotkey_suppresses_current_engagement(self):
         self.poll(True, 10.0)
