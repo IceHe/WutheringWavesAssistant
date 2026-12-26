@@ -2871,7 +2871,7 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         try:
             # 滑动寻找入口
             is_start_challenge = False
-            for point in scan_points:
+            for scan_index, point in enumerate(scan_points):
                 if point is not None:
                     ui.click_point(point, times=2, interval=0.2).sleep(0.3)
                 ui.snapshot()
@@ -2903,6 +2903,9 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     if button is None:
                         break
                 if not is_start_challenge:
+                    if scan_index + 1 < len(scan_points) and nest_list_visible():
+                        logger.info("Nest list still visible after clicking %s, scrolling to retry", dungeon_name.raw)
+                        continue
                     logger.warning("Tacet Discord Nest destination did not open: %s", dungeon_name.raw)
                     return _fail()
                 break

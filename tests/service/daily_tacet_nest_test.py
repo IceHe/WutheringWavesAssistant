@@ -131,12 +131,28 @@ class DailyTacetNestTest(unittest.TestCase):
         self.ui.click_text.assert_called_once()
         self.assertEqual(self.nest.status, TaskStatus.COMPLETED)
 
+    def test_starblind_rechecks_progress_after_scrolling(self):
+        self.local.tacetDiscordNestFSM.children = [self.next_nest]
+        title = TextBox(500, 100, 710, 120, self.ctx.tr(self.next_nest.name).raw, 1.0)
+        self.cards = [title, self.button]
+
+        def scroll(*args, **kwargs):
+            self.cards.append(TextBox(850, 170, 910, 190, "48/48", 1.0))
+            return self.ui
+
+        self.ui.click_point.side_effect = scroll
+        self.ui.wait.return_value.until.side_effect = [True, False, False]
+        self.assertTrue(self.run_nest())
+        self.assertEqual(self.next_nest.status, TaskStatus.COMPLETED)
+        self.ui.click_point.assert_called_once()
+        self.combat.start.assert_not_called()
+
     def test_unconfirmed_destination_never_clicks_travel(self):
         # The list is already open. Both attempts to open the selected card time out.
-        self.ui.wait.return_value.until.side_effect = [True, False, False]
+        self.ui.wait.return_value.until.side_effect = [True, False, False, False, False]
         with self.assertLogs(daily_workflow.__name__, "WARNING"):
             self.assertFalse(self.run_nest())
-        self.assertEqual(self.ui.click_bbox.call_args_list, [call(self.button), call(self.button)])
+        self.assertEqual(self.ui.click_bbox.call_args_list, [call(self.button)] * 4)
         self.ui.click_text.assert_not_called()
         self.combat.start.assert_not_called()
         self.assertEqual(self.nest.status, TaskStatus.IN_PROGRESS)
