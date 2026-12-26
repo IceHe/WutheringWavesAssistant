@@ -1,58 +1,116 @@
+import logging
 import time
+
+import cv2
 
 from .BaseChar import BaseChar, SwitchPriority
 
+logger = logging.getLogger(__name__)
+
+
+def hud_strip(frame, left, top, width, height, *, centered=False):
+    """Sample only the bottom-centred gauge or bottom-right skill keys at 720p scale."""
+    h, w = frame.shape[:2]
+    scale = min(w / 1280, h / 720)
+    anchor = w / 2 if centered else w
+    x = round(anchor + (left - (640 if centered else 1280)) * scale)
+    y = h - round((720 - top) * scale)
+    crop = frame[y:y + round(height * scale), x:x + round(width * scale)]
+    return cv2.resize(crop, (width, height), interpolation=cv2.INTER_LINEAR)
+
+
+def read_photos(frame):
+    """Detect each blue photo and its bright lower border independently."""
+    strip = hud_strip(frame, 554, 630, 160, 34, centered=True)
+    scores = []
+    for x, y in ((18, 18), (80, 12), (142, 18)):
+        blue, green, red = strip[y - 2:y + 3, x - 4:x + 5].mean(axis=(0, 1))
+        # Side photos tilt in opposite directions. Sample the central part of each rim.
+        rim = strip[y + 8:y + 14, x - 4:x + 5, 2].mean(axis=1).max()
+        scores.append(round(min(blue - green, rim - red, blue - 80)))
+    return tuple(scores)
+
+
+def skill_layout(frame):
+    """The transformed action bar replaces E/Q/R with a mouse prompt and T/Q."""
+    keys = hud_strip(frame, 1071, 665, 148, 22)
+    # Require visible keycaps. Cutscenes, fades and hidden HUDs are inconclusive.
+    if any(keys[7:16, x - 5:x + 6, 2].mean() < 145 for x in (10, 74, 138)):
+        return "hidden"
+    # The highlighted left mouse button is yellow. Q moves into the R slot,
+    # whose centre becomes brighter than the right stroke of the former R.
+    blue, green, red = keys[6:11, 5:15].mean(axis=(0, 1))
+    icon = keys[9:14, :, 2]
+    contrast = float(icon[:, 136:141].mean() - icon[:, 141:146].mean())
+    if red - blue > 18 and green - blue > 18 and contrast > 5:
+        return "transformed"
+    if contrast < -5:
+        return "normal"
+    return "unknown"
+
 
 class Lucilla(BaseChar):
-    """Lucilla 自动战斗: 回路充能型 + 大招变身型角色。
+    """Collect three photos and verify the transformation before pulsing heavy attacks."""
 
-    机制: 长按 E 或蓄力重击各攒 1 格回路能量, 攒满 3 格大招可用; 放大招后变身进入特殊形态
-    (技能栏/大招图标消失, 视觉信号全失效), 固定时长输出后变回原建模, 再切人。
-    """
-    HOLD_TIME: float = 1.4
-    LIBERATION_ANIMATION_TIME: float = 3.0
-    LIBERATION_HEAVY_TIME: float = 15.0
-    HEAVY_PULSE_TIME: float = 0.6
-    CHARGE_TIME_OUT: float = 7.2
-    LIBERATION_CD_SKIP: float = 1.5
-    SWITCH_IN_SETTLE: float = 0.5
+    HOLD_TIME = 1.4
+    CHARGE_TIME_OUT = 7.2
+    LIBERATION_CD_SKIP = 1.5
+    SWITCH_IN_SETTLE = 0.5
+    PHOTO_THRESHOLD = 60
+    TRANSFORM_TIMEOUT = 6.0
+    HEAVY_PULSE_TIME = 0.6
+    LIBERATION_HEAVY_TIME = 15.0
 
     def do_perform(self):
-        if not self.perform_combat():
-            self.switch_next_char()
+        self.task.wait_until(lambda: self.task.in_team()[0], time_out=0.8)
+        self.sleep(self.SWITCH_IN_SETTLE, check_combat=False)
+        self.task.next_frame()
+        self.perform_combat()
+        self.switch_next_char()
+
+    def photos_ready(self, phase):
+        scores = read_photos(self.task.frame)
+        filled = tuple(score >= self.PHOTO_THRESHOLD for score in scores)
+        logger.info("Lucilla %s photos=%s count=%d scores=%s", phase, filled, sum(filled), scores)
+        return all(filled)
 
     def perform_combat(self):
-        """攒能量 -> 大招可用则放大招接输出.
-
-        Returns:
-            bool: 放出了大招(并已在 try_liberation 内切人)返回 True, 否则 False.
-        """
-        start = time.time()
-
-        self.task.wait_until(lambda: self.task.in_team()[0], time_out=0.8)
-        self.sleep(self.SWITCH_IN_SETTLE, check_combat=False)  # 等技能栏渲染稳定再判大招
-        self.task.next_frame()
-
-        if self.try_liberation():
-            return True
-
-        while time.time() - start < self.CHARGE_TIME_OUT:
-            # 能量满但放不出(短CD / 切回UI未渲染读假 / 任何原因) -> 别溢出空攒, 直接切人
-            if self.energy_full() and not self.liberation_available():
-                self.logger.info('Lucilla energy full but liberation not castable, switch')
-                break
-
-            # 能量没满且大招在较长 CD -> 没必要攒, 切人省时间
-            if not self.liberation_available() and self.task.get_cd('liberation') > self.LIBERATION_CD_SKIP:
-                self.logger.info('Lucilla liberation on long cd, switch to save time')
-                break
-
-            if self.try_liberation():
-                return True
-
+        if not self.task.use_liberation:
+            logger.info("Lucilla liberation disabled, switch")
+            return
+        deadline = time.monotonic() + self.CHARGE_TIME_OUT
+        echo_attempted = False
+        while True:
+            if self.task.in_team()[:2] != (True, self.index):
+                logger.info("Lucilla active slot unavailable, switch")
+                return
+            if skill_layout(self.task.frame) == "transformed":
+                logger.info("Lucilla already transformed, skip R")
+                return
+            full = self.photos_ready("charge")
+            if self.task.get_cd('liberation') > self.LIBERATION_CD_SKIP:
+                logger.info("Lucilla liberation on long cooldown, switch")
+                return
+            if full:
+                # Recheck after echo and cooldown OCR. Both can outlive the original frame.
+                if not echo_attempted and self.liberation_available() and self.echo_available():
+                    echo_attempted = True
+                    self.click_echo(time_out=0)
+                self.sleep(0.1, check_combat=False)
+                self.task.next_frame()
+                if self.ready_to_cast("confirm") and self.liberation_available():
+                    self.perform_liberation()
+                    return
+                if time.monotonic() >= deadline:
+                    logger.info("Lucilla full reading not confirmed or R unavailable, switch")
+                    return
+                self.sleep(0.15, check_combat=False)
+                self.task.next_frame()
+                continue
+            if time.monotonic() >= deadline:
+                logger.info("Lucilla charge timeout, switch")
+                return
             self.charge_once()
-
-        return False
 
     def charge_once(self):
         """攒 1 格回路能量: E 可用优先长按 E、否则蓄力重击.
@@ -63,87 +121,68 @@ class Lucilla(BaseChar):
             self.heavy_attack(self.HOLD_TIME)
         self.task.next_frame()
 
-    def try_liberation(self):
-        """大招就绪则放招(顺带先放声骸), 返回是否放出。
-
-        仅在大招可用(能量满且无CD)时才放招; 未就绪只返回 False, 由外层(perform_combat 循环)
-        统一处理攒能量/长CD切人。不能用"非长CD就放"——那会在能量没满时空放声骸/大招。
-        """
-        if not self.liberation_available():
-            return False
-
-        if self.echo_available():
-            self.click_echo(time_out=0)
-
-        self.perform_liberation()
-        self.switch_next_char()
-        return True
-
-    def energy_full(self):
-        """回路能量是否已满(解放图标高亮, 忽略CD)。
-
-        liberation_available() 把"能量满"和"无CD"绑在一起判断, 故用 check_cd=False 单看能量满,
-        配合 not liberation_available() 即可识别"能量满但放不出(短CD/切回读假等)"而切人, 不攒溢出。
-        """
-        return self.available('liberation', check_color=True, check_cd=False)
+    def ready_to_cast(self, phase):
+        return (self.task.in_team()[:2] == (True, self.index)
+                and skill_layout(self.task.frame) == "normal"
+                and self.photos_ready(phase))
 
     def perform_liberation(self):
-        """放大招进入变身形态, 按住左键固定时长输出后切人.
+        previous = self.task.in_liberation
+        self.task.in_liberation = True
+        try:
+            for attempt in (1, 2):
+                logger.info("Lucilla R attempt=%d", attempt)
+                self.send_liberation_key()
+                if self.wait_for_transform(attempt):
+                    self.record_liberation_use()
+                    logger.info("Lucilla transform confirmed attempt=%d", attempt)
+                    self.pulse_heavy_attack(self.LIBERATION_HEAVY_TIME)
+                    return
+                if attempt == 2 or not self.ready_to_cast("retry"):
+                    break
+            logger.warning("Lucilla transformation unconfirmed, switch without heavy attacks")
+        finally:
+            self.task.in_liberation = previous
 
-        不调用 BaseChar.click_liberation(): 它内部 ``while not in_team()`` 在变身形态下会因
-        in_team 误判卡死到超时抛异常. 这里用 liberation_available() 变 False
-        (大招图标消失 = 已进入形态) 作为放出信号.
-
-        """
-        if not self.task.use_liberation:
-            return
-
-        start = time.time()
-        while self.liberation_available() and time.time() - start < 1.5:
-            self.send_liberation_key()
+    def wait_for_transform(self, attempt):
+        start = time.monotonic()
+        consecutive = 0
+        previous = None
+        while time.monotonic() - start < self.TRANSFORM_TIMEOUT:
             self.sleep(0.1, check_combat=False)
-        self.record_liberation_use()
-        self.logger.info('Lucilla perform lib')
-
-        self.sleep(self.LIBERATION_ANIMATION_TIME, check_combat=False)
-
-        # 恢复调用脉冲重击, con 归零会在内部自动提前 break
-        self.pulse_heavy_attack(self.LIBERATION_HEAVY_TIME)
-        self.logger.info('Lucilla perform lib end')
+            self.task.next_frame()
+            layout = skill_layout(self.task.frame)
+            elapsed = time.monotonic() - start
+            if layout != previous:
+                logger.info("Lucilla R attempt=%d elapsed=%.2f layout=%s", attempt, elapsed, layout)
+                previous = layout
+            consecutive = consecutive + 1 if layout == "transformed" else 0
+            if consecutive >= 2:
+                return True
+            # Only retry while the original HUD and all photos are still present.
+            if elapsed >= 1.5 and layout == "normal" and self.photos_ready("post-R"):
+                return False
+        return False
 
     def pulse_heavy_attack(self, total_time):
-        """变身后脉冲式重击 total_time 秒: 反复 mouse_down/sleep/mouse_up.
-
-        每拍重新 mouse_down, 某拍被打断, 下一拍自动
-        重按恢复, 保证持续输出直到连招打完. 全程 check_combat=False
-
-        检测 con 归零以提前结束脉冲. 变身激活时 con 会变非零, 变身结束动画时 con 会短暂归零.
-        若未检测到归零(如被连续打断), 则持续脉冲直到 total_time 兜底.
-        """
-        end = time.time() + total_time
-        seen_active = False
-        while time.time() < end:
+        deadline = time.monotonic() + total_time
+        last_seen = time.monotonic()
+        while time.monotonic() < deadline:
             self.task.mouse_down()
             try:
-                self.sleep(min(self.HEAVY_PULSE_TIME, end - time.time()), check_combat=False)
+                self.sleep(min(self.HEAVY_PULSE_TIME, max(0, deadline - time.monotonic())), check_combat=False)
             finally:
                 self.task.mouse_up()
-
-            con = self.task.get_current_con()
-            if con > 0.1:
-                seen_active = True
-            elif seen_active and con < 0.05:
-                self.logger.info('Lucilla transform ended, stop pulse heavy early')
-                break
-
-            self.sleep(0.02, check_combat=False)
+            self.task.next_frame()
+            layout = skill_layout(self.task.frame)
+            if layout == "transformed":
+                last_seen = time.monotonic()
+            elif layout == "normal" or time.monotonic() - last_seen >= 1.2:
+                logger.info("Lucilla stop heavy attacks layout=%s", layout)
+                return
+        logger.info("Lucilla heavy attack time limit reached")
 
     def hold_resonance(self, duration):
-        """长按共鸣技能键一段时间 (攒 1 格回路能量)。
-
-        长按期间用 check_combat=False: 攒能量在正常态, in_combat() 偶发误判不应打断长按;
-        sleep 已推进帧, 无需忙等/额外 next_frame。
-        """
         self.task.send_key_down(self.get_resonance_key())
         try:
             self.sleep(duration, check_combat=False)
