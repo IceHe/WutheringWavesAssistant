@@ -13,10 +13,11 @@ from src.config.config import ControlsConfig
 from src.core.combat.okww.backend import OKWWCombatSystem
 from src.core.combat.okww.characters.Aemeath import Aemeath
 from src.core.combat.okww.characters.Anna import Anna
+from src.core.combat.okww.characters.Hiyuki import Hiyuki
 from src.core.combat.okww.characters.BaseChar import BaseChar, Elements, SwitchPriority
 from src.core.combat.okww.post_message import PostMessageCombatInput
 from src.core.combat.okww.registry import char_dict
-from src.core.combat.okww.rotation import NotInCombatException, con_colors
+from src.core.combat.okww.rotation import CombatWarmup, NotInCombatException, con_colors
 from src.core.combat.okww.runtime import CombatRuntime
 from src.core.combat.okww.vision import template_index
 from src.core.exceptions import StopError
@@ -123,14 +124,98 @@ class RecognitionTest(unittest.TestCase):
         self.assertFalse(runtime.load_chars())
         self.assertEqual(runtime.chars, [])
 
+    def test_skill_highlight_cache_expires_on_next_frame(self):
+        runtime = runtime_for(replay("all_cd_1080p"))
+        runtime.images = Mock()
+        runtime.images.screenshot.return_value = runtime.frame
+        runtime.calculate_color_percentage = Mock(side_effect=[0.1, 0.0])
+        self.assertEqual(runtime.box_highlighted("resonance"), 1)
+        self.assertEqual(runtime.box_highlighted("resonance"), 1)
+        runtime.next_frame()
+        self.assertEqual(runtime.box_highlighted("resonance"), 0)
+
     def test_cooldown_ocr_is_attributed_to_current_slot(self):
         runtime = runtime_for(replay("all_cd_1080p"))
         self.assertTrue(runtime.load_chars())
         x = runtime.width_of_screen(0.84)
-        box = SimpleNamespace(x1=x, x2=x + 30, y1=950, y2=970, text="3.2", score=0.99)
-        runtime._ocr = lambda: Mock(query=lambda *args, **kwargs: SimpleNamespace(results=[box]))
+        # The OCR engine returns coordinates relative to the cropped skill strip.
+        local_x = x - runtime.width_of_screen(runtime._cd_ocr_relative_x(0.82))
+        box = SimpleNamespace(x1=local_x, x2=local_x + 30, y1=5, y2=25, text="3.2", score=0.99)
+        engine = Mock()
+        engine.query.return_value = SimpleNamespace(results=[box])
+        runtime._ocr = lambda: engine
         self.assertGreater(runtime.get_cd("resonance", char_index=2), 3)
+        self.assertLess(engine.query.call_args.args[0].size, runtime.frame.size / 10)
         self.assertEqual(runtime.get_cd("resonance", char_index=0), 0)
+
+
+class ChisaTest(unittest.TestCase):
+    def test_failed_liberation_and_held_e_resume_attacks(self):
+        from src.core.combat.okww.characters.Chisa import Chisa
+        task = Mock()
+        char = Chisa(task, 1)
+        char.flying = Mock(return_value=False)
+        char.click_echo = Mock()
+        char.is_con_full = Mock(return_value=False)
+        char.liberation_available = Mock(return_value=True)
+        char.click_liberation = Mock(return_value=False)
+        char.is_forte_full = Mock(return_value=True)
+        char.click_resonance = Mock(return_value=(False, 0, False))
+        char.time_elapsed_accounting_for_freeze = Mock(side_effect=[0, 0.3, 2])
+        char.cycle_sleep = Mock()
+        char.switch_next_char = Mock()
+        char.do_support_perform()
+        char.click_liberation.assert_called_once()
+        task.send_key.assert_called_once()
+        task.next_frame.assert_called_once()
+        self.assertEqual(task.click.call_count, 2)
+        char.switch_next_char.assert_called_once()
+
+
+class SuisuiTest(unittest.TestCase):
+    def setUp(self):
+        from src.core.combat.okww.characters.Suisui import Suisui
+        self.task = Mock()
+        self.char = Suisui(self.task, 2)
+        self.char.click_liberation = Mock(return_value=True)
+        self.char.liberation_available = Mock(return_value=True)
+        self.char.switch_next_char = Mock()
+        self.char.time_elapsed_accounting_for_freeze = Mock(return_value=0)
+        self.task.get_current_con.return_value = 0.1
+        self.task.find_one.return_value = None
+
+    def test_missing_templates_still_cast_and_switch(self):
+        self.char.time_elapsed_accounting_for_freeze = Mock(side_effect=[0, 4.1])
+        self.char.do_perform()
+        self.task.click.assert_called_once()
+        self.char.click_liberation.assert_called_once()
+        self.char.switch_next_char.assert_called_once()
+
+    def test_short_attack_cycles_refresh_the_hud(self):
+        self.task.get_current_con.side_effect = lambda: float(self.task.next_frame.call_count >= 2)
+        self.char.time_elapsed_accounting_for_freeze.side_effect = [0, 0.1, 4.1]
+        self.char.do_perform()
+        self.task.click.assert_called_once()
+        self.assertEqual(self.task.next_frame.call_count, 2)
+
+    def test_full_con_exits_without_forte(self):
+        self.task.get_current_con.return_value = 1
+        self.char.liberation_available.return_value = False
+        self.char.do_perform()
+        self.task.click.assert_not_called()
+        self.char.switch_next_char.assert_called_once()
+
+    def test_intro_can_use_enhanced_e_after_initial_skill(self):
+        self.char.has_intro = True
+        self.char.heavy_attack = Mock()
+        self.char.click_resonance = Mock()
+        self.char.send_resonance_key = Mock()
+        self.char.sleep = Mock()
+        self.task.find_one.side_effect = [None, None, SimpleNamespace(confidence=0.91), None]
+        self.char.do_perform()
+        self.char.send_resonance_key.assert_called_once()
+        self.char.click_liberation.assert_called_once()
+        self.char.switch_next_char.assert_called_once()
 
 
 class RotationTest(unittest.TestCase):
@@ -149,6 +234,51 @@ class RotationTest(unittest.TestCase):
         self.runtime.is_slot_alive.side_effect = lambda index: index != self.healer.index
         with patch.object(self.sub, "get_switch_priority", return_value=SwitchPriority.MUST):
             self.assertIs(self.runtime._choose_switch_target(self.active, True), self.sub)
+
+    def test_opening_prefers_healer_and_ends_after_confirmed_full_con_switch(self):
+        runtime = self.runtime
+        runtime.warmup = CombatWarmup()
+        main = Hiyuki(runtime, 0)
+        runtime.chars[0] = main
+        with (patch.object(self.sub, "get_switch_priority", return_value=SwitchPriority.LOW),
+              patch.object(self.healer, "get_switch_priority", return_value=SwitchPriority.LOW)):
+            self.assertIs(runtime._choose_switch_target(main, False), self.healer)
+        runtime.warmup.switched(main, self.healer, False, runtime.chars)
+        runtime.warmup.switched(self.healer, self.sub, False, runtime.chars)
+        self.assertTrue(runtime.warming_up)
+        runtime.update_lib_portrait_icon = Mock()
+        runtime.in_team = Mock(return_value=(True, self.sub.index, 3))
+        runtime._choose_switch_target = Mock(return_value=self.sub)
+        self.healer.get_current_con = Mock(return_value=1)
+        runtime.switch_next_char(self.healer)
+        self.assertFalse(runtime.warming_up)
+
+    def test_hiyuki_opening_has_short_budget_and_preserves_ready_liberation(self):
+        char = Hiyuki(self.runtime, 0)
+        self.runtime.warmup = CombatWarmup()
+        self.runtime.chars[0] = char
+        self.runtime.get_cd = Mock(return_value=0)
+        char.has_long_action = Mock(return_value=True)
+        char.has_long_action2 = Mock(return_value=False)
+        char.liberation_available = Mock(return_value=False)
+        char.click_liberation = Mock(return_value=True)
+        char.click_echo = Mock()
+        char.click_resonance = Mock()
+        char.click = Mock()
+        char.sleep = Mock()
+        char.switch_next_char = Mock()
+        char.perform_standard = Mock()
+        with patch("time.time", side_effect=[10, 10.1, 13.1, 13.1]):
+            char.perform()
+        char.switch_next_char.assert_called_once()
+        char.click_liberation.assert_not_called()
+        char.perform_standard.assert_not_called()
+        char.liberation_available.return_value = True
+        char.perform()
+        char.click_liberation.assert_called_once()
+        self.runtime.warmup.finish("test")
+        char.perform()
+        char.perform_standard.assert_called_once()
 
     def test_switch_failure_does_not_mark_target_current(self):
         runtime = self.runtime
@@ -460,6 +590,14 @@ class CombatLifecycleTest(unittest.TestCase):
                 self.assertNotIn(win32con.WM_MBUTTONDOWN, [args[1] for args, _ in post.call_args_list])
             finally:
                 backend.stop(join=True)
+
+    def test_background_rotation_accepts_checkpoint_without_focus(self):
+        window = SimpleNamespace(window=42, is_foreground_window=lambda: False)
+        backend = OKWWCombatSystem(Mock(), Mock(), window, None, None, open_world=True)
+        backend.allow_background = True
+        with patch.object(backend, "_check_session") as check:
+            backend._checkpoint()
+        check.assert_called_once()
 
     def test_persistent_focus_loss_exits_without_screenshot_or_input(self):
         images = Mock()

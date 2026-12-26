@@ -35,6 +35,7 @@ class OKWWCombatSystem:
         self.resonators = None
         self._task_event = task_event
         self._open_world = open_world
+        self.allow_background = False
         self._window = window
         self._lock = threading.Lock()
         self._thread = None
@@ -56,6 +57,9 @@ class OKWWCombatSystem:
     @property
     def combat_check_suspended(self):
         return self._runtime.combat_check_suspended
+
+    def set_warmup(self, warmup):
+        self._runtime.warmup = warmup
 
     def set_resonators(self, resonator_names_zh, is_print=True):
         hints = tuple(name if name and name.casefold() != "none" else None for name in resonator_names_zh)
@@ -108,7 +112,7 @@ class OKWWCombatSystem:
 
     def _checkpoint(self):
         self._check_session()
-        if self._open_world and not self._window.is_foreground_window():
+        if self._open_world and not self.allow_background and not self._window.is_foreground_window():
             raise _CombatFocusLost()
 
     def _wait_for_foreground(self):

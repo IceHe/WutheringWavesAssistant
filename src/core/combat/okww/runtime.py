@@ -75,6 +75,7 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self.support_chain_without_intro = 0
         self.chars = []
         self.frame = None
+        self._skill_highlights = {}
         self._team = None
         self._pending_team_size = None
         self._last_team = 0.0
@@ -100,6 +101,7 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         if frame is None or frame.ndim != 3 or not frame.size:
             raise NotInCombatException("Invalid combat frame")
         self.frame = frame[:, :, :3]
+        self._skill_highlights.clear()
         self._last_frame = time.monotonic()
         self._team = None
         self._update_slumberland()

@@ -180,7 +180,7 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.target_input.click.assert_not_called()
         self.poll_okww(bar, 10.25)
         self.poll_okww(bar, 10.5)
-        self.target_input.click.assert_called_once_with("middle", 0.02, self.workflow.ui.sleep)
+        self.target_input.click.assert_called_once_with("middle", 0.05, self.workflow.ui.sleep)
         self.workflow.ctx.control_service.camera_reset.assert_not_called()
         self.backend.start.assert_not_called()
         self.poll_okww(CombatCues(True, locked=True), 10.75)
@@ -202,16 +202,109 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.poll_okww(CombatCues(True), 17.0)
         self.backend.stop.assert_not_called()
         self.poll_okww(CombatCues(True), 17.5)
+        self.backend.stop.assert_not_called()
+        self.poll_okww(CombatCues(True), 19.25)
         self.backend.stop.assert_called_once_with(join=True)
         self.assertIsNone(self.workflow._combat_frames)
 
         # A new wave can reappear before the old encounter would have cleared.
-        self.poll_okww(locked, 17.6)
+        self.poll_okww(locked, 19.6)
         self.backend.start.assert_called_once()
         self.assertTrue(self.detector.okww_cues.call_args.kwargs["fighting"])
-        self.poll_okww(locked, 17.7)
+        self.poll_okww(locked, 19.7)
         self.assertEqual(self.backend.start.call_count, 2)
         self.assertEqual(self.workflow._okww_recheck_until, 0.0)
+
+    def test_finisher_between_waves_keeps_worker_and_relocks_immediately(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 0.0)
+        self.poll_okww(locked, 0.25)
+        self.poll_okww(CombatCues(True, enemy_bar=True), 5.0)
+        self.target_input.reset_mock()
+        self.poll_okww(CombatCues(False), 5.5)
+        self.poll_okww(CombatCues(False), 9.5)
+        self.target_input.click.assert_not_called()
+        self.poll_okww(CombatCues(True, enemy_bar=True), 10.0)
+        self.target_input.click.assert_called_once()
+        self.poll_okww(locked, 10.25)
+        self.backend.stop.assert_not_called()
+        self.backend.start.assert_called_once()
+
+    def test_offscreen_wave_relocks_after_finisher_without_restarting(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 0.0)
+        self.poll_okww(locked, 0.25)
+        self.poll_okww(CombatCues(False), 1.0)
+        self.poll_okww(CombatCues(False), 5.5)
+        self.target_input.click.assert_not_called()
+        for tick in range(16):
+            self.poll_okww(CombatCues(True), 6 + tick * 0.25)
+        self.assertEqual(self.target_input.click.call_count, 7)
+        self.poll_okww(locked, 10.0)
+        self.poll_okww(locked, 12.5)
+        self.assertEqual(self.target_input.click.call_count, 7)
+        self.backend.stop.assert_not_called()
+        self.backend.start.assert_called_once()
+
+    def test_wave_gap_keeps_worker_and_warmup_through_restart(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 10)
+        self.poll_okww(locked, 10.25)
+        opening = self.backend.set_warmup.call_args.args[0]
+        opening.finish("healer outro")
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([
+            TextBox(10, 100, 200, 130, "完成上半挑战", 1)])
+        for tick in range(11, 24):
+            self.poll_okww(CombatCues(True), tick)
+        self.backend.stop.assert_not_called()
+        self.assertGreater(self.target_input.click.call_count, 3)
+        self.backend.is_paused = True
+        self.poll_okww(CombatCues(False), 24)
+        self.backend.is_paused = False
+        self.poll_okww(CombatCues(True), 25)
+        self.poll_okww(CombatCues(True), 25.25)
+        self.assertEqual(self.backend.start.call_count, 2)
+        self.assertIs(self.backend.set_warmup.call_args.args[0], opening)
+        self.assertTrue(opening.completed)
+
+    def test_challenge_result_clears_wave_and_opening(self):
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([
+            TextBox(10, 100, 200, 130, "完成上半挑战", 1)])
+        self.poll_okww(CombatCues(True), 10)
+        self.poll_okww(CombatCues(True), 11)
+        self.backend.start.assert_not_called()
+        self.poll_okww(CombatCues(True, locked=True), 11.5)
+        self.poll_okww(CombatCues(True, locked=True), 11.75)
+        self.backend.start.assert_called_once()
+        self.backend.is_paused = True
+        self.poll_okww(CombatCues(False), 12)
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([
+            TextBox(10, 100, 200, 130, "上半得分：1304", 1)])
+        self.poll_okww(CombatCues(True), 13)
+        self.poll_okww(CombatCues(True), 13.5)
+        self.assertIsNone(self.workflow._warmup)
+        self.backend.start.assert_called_once()
+
+    def test_new_fight_after_long_idle_gets_new_warmup(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 10)
+        self.poll_okww(locked, 10.25)
+        opening = self.backend.set_warmup.call_args.args[0]
+        self.backend.is_paused = True
+        self.poll_okww(CombatCues(False), 11)
+        self.backend.is_paused = False
+        self.poll_okww(locked, 25)
+        self.poll_okww(locked, 25.25)
+        self.assertIsNot(self.backend.set_warmup.call_args.args[0], opening)
+
+    def test_hidden_hud_eventually_stops_worker(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 10.0)
+        self.poll_okww(locked, 10.25)
+        self.poll_okww(CombatCues(False), 11.0)
+        self.poll_okww(CombatCues(False), 17.0)
+        self.poll_okww(CombatCues(False), 23.0)
+        self.backend.stop.assert_called_once_with(join=True)
 
     def test_okww_worker_exit_rearms_after_two_fresh_frames(self):
         locked = CombatCues(True, locked=True)
@@ -357,25 +450,24 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.assertIs(self.workflow.combat_system, self.backend)
         self.assertFalse(self.workflow._automatic_combat)
 
-    def test_okww_explore_loop_leaves_short_focus_loss_to_backend(self):
+    def test_okww_background_poll_locks_and_starts_without_activating_window(self):
         self.workflow.ctx.spec = TaskSpec(user_config={"Game": {"CombatBackend": "OKWW"}})
-        self.workflow.combat_system = self.backend
-        self.workflow._automatic_combat = True
         self.workflow.ctx.window_service.is_foreground_window.return_value = False
         self.workflow.ui.is_set.side_effect = [True, False]
-        self.workflow._run_explore(self.cfg)
-        self.backend.stop.assert_not_called()
-        self.workflow.ui.grap.assert_not_called()
-
-    def test_okww_polls_immediately_on_focus_return(self):
-        self.workflow.ctx.spec = TaskSpec(user_config={"Game": {"CombatBackend": "OKWW"}})
-        self.workflow.ui.is_set.side_effect = [True, True, False]
-        self.workflow.ctx.window_service.is_foreground_window.side_effect = [False, False, True]
-        self.workflow._combat_limiter = Mock(return_value=0.2)
+        self.workflow._combat_limiter = Mock(return_value=0)
         with patch.object(self.workflow, "_poll_okww_combat") as poll:
             self.workflow._run_explore(self.cfg)
         poll.assert_called_once()
-        self.workflow.ui.grap.assert_called_once()
+        self.workflow.ui.activate.assert_not_called()
+        self.workflow.ui.is_set.side_effect = None
+        self.workflow.ui.is_set.return_value = True
+        bar = CombatCues(True, enemy_bar=True)
+        self.poll_okww(bar, 10.0)
+        self.poll_okww(bar, 10.25)
+        self.target_input.click.assert_called_once()
+        self.poll_okww(CombatCues(True, locked=True), 10.5)
+        self.assertIs(self.backend.allow_background, True)
+        self.backend.start.assert_called_once_with(600, reset_camera=False)
 
     def test_hotkey_suppresses_current_engagement(self):
         self.poll(True, 10.0)

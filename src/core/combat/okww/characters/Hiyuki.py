@@ -4,6 +4,7 @@ from .BaseChar import BaseChar, SwitchPriority
 class Hiyuki(BaseChar):
     # 在场/阶段总超时 (秒)
     FIELD_TIME_OUT: float = 16.0
+    OPENING_TIME_OUT: float = 3.0
     # Linnai BUFF 时长 (秒)
     LINNAI_FIELD_TIME_OUT: float = 18.0
     # hold_liberation 长按的总超时 (秒)
@@ -39,7 +40,11 @@ class Hiyuki(BaseChar):
             self.continues_normal_attack(self.INTRO_NORMAL_ATTACK_TIME)
 
         if self.has_long_action() and self.task.get_cd('liberation') <= self.STANDARD_LIB_CD_MAX:
-            self.perform_standard()
+            if self.task.warming_up and any(c and c is not self and self.task.is_slot_alive(c.index)
+                                           for c in self.task.chars):
+                self.perform_opening()
+            else:
+                self.perform_standard()
 
         if self.has_long_action2():
             lib_success = self.perform_lib()
@@ -55,6 +60,17 @@ class Hiyuki(BaseChar):
                     return
 
         self.switch_next_char()
+
+    def perform_opening(self):
+        # Skip the long forte/energy wait, but let an available liberation play out.
+        while self.has_long_action() and time.time() - self.last_perform < self.OPENING_TIME_OUT:
+            if self.liberation_available() and self.click_liberation():
+                return
+            self.click_echo(time_out=0)
+            self.click_resonance(send_click=False, time_out=0)
+            self.click(interval=0.1)
+            self.sleep(0.05)
+        self.logger.info("Hiyuki opening ended after %.2fs", time.time() - self.last_perform)
 
     def perform_standard(self):
         timeout = self.FIELD_TIME_OUT

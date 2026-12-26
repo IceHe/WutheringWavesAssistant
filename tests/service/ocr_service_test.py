@@ -19,6 +19,18 @@ class OcrConcurrencyTest(unittest.TestCase):
             self.ocr = RapidOcrServiceImpl(SimpleNamespace(spec=None), Mock(), Mock())
         self.img = np.zeros((120, 160, 3), dtype=np.uint8)
 
+    def test_exploration_retries_failed_gpu_inference_on_cpu_once(self):
+        self.ocr._explore_gpu = True
+        self.engine.side_effect = RuntimeError("CUDA failure")
+        fallback = Mock(return_value=self.empty_result)
+        with (patch("src.service.ocr_service.rapidocr_util.create_ocr", return_value=fallback) as create,
+              self.assertLogs("src.service.ocr_service", level="ERROR")):
+            self.ocr.query(self.img)
+            self.ocr.query(self.img)
+        create.assert_called_once_with()
+        self.assertFalse(self.ocr.ocr_use_gpu)
+        self.assertEqual(fallback.call_count, 2)
+
     def test_full_frame_and_combat_roi_do_not_enter_the_same_engine_concurrently(self):
         full_frame_entered = threading.Event()
         resume_full_frame = threading.Event()

@@ -16,6 +16,7 @@ from src.config.config import CombatBackend
 from src.core.color import ColorRule, Color, RuleMode
 from src.core.combat.backend import combat_backend, create_combat_system
 from src.core.combat.okww.post_message import PostMessageCombatInput
+from src.core.combat.okww.rotation import CombatWarmup
 from src.core.exceptions import OcrInferenceError, StopError
 from src.core.geometry import BBox, AnchorBBox, Align, AnchorPoint, Scaler
 from src.core.i18n import I18nText
@@ -355,6 +356,9 @@ class ExploreWorkflow(AbstractWorkflow):
         self._encounter = Encounter()
         self._combat_detector = ExploreCombatDetector()
         self._combat_limiter = RateLimiter(4)
+        self._warmup = None
+        self._resume_until = 0.0
+        self._challenge_until = 0.0
         self._next_field_check = 0.0
         self._field_active = False
         self._okww_recheck_until = 0.0
@@ -574,12 +578,12 @@ class ExploreWorkflow(AbstractWorkflow):
         poll_combat = self._poll_okww_combat if use_okww else self._poll_combat
         idx = 0
         last_pickup_task_limit = 0
-        foreground_lost = False
+        background_combat = use_okww and cfg.autoCombatOnEngage
 
         while ui.is_set():
             try:
-                if not self._is_foreground_window(refresh=self.foreground_window_limiter() == 0):
-                    foreground_lost = True
+                foreground = self._is_foreground_window(refresh=self.foreground_window_limiter() == 0)
+                if not foreground and not background_combat:
                     with self.combat_lock:
                         if self._automatic_combat and not use_okww:
                             self._stop_combat()
@@ -587,20 +591,16 @@ class ExploreWorkflow(AbstractWorkflow):
                     ui.sleep(0.3)
                     continue
 
-                if use_okww and foreground_lost:
-                    with self.combat_lock:
-                        self._target_recovery.reset()
-                        if cfg.autoCombatOnEngage:
-                            self._okww_recheck_until = time.monotonic() + OKWW_RECHECK_SECONDS
-                    logger.info("Explore combat: game window regained focus")
-                foreground_lost = False
-
                 img = None
                 # The idle loop already sleeps for 0.1s. Poll once per pass just after OKWW stops.
                 rechecking = use_okww and time.monotonic() < self._okww_recheck_until
                 if cfg.autoCombatOnEngage and (rechecking or self._combat_limiter() == 0):
                     frames = self._combat_frames
-                    img = frames.frame_for_detection() if frames is not None else ui.grap()
+                    # Never toggle lock again using a worker frame captured before the click.
+                    if frames is None or self._target_recovery.in_progress:
+                        img = ui.grap()
+                    else:
+                        img = frames.frame_for_detection()
                     if img is not None:
                         poll_combat(img)
 
@@ -610,7 +610,7 @@ class ExploreWorkflow(AbstractWorkflow):
 
                 ui.sleep(0.1)
                 idx += 1
-                if not other_actions:
+                if not foreground or not other_actions:
                     continue
 
                 # 定时
@@ -978,6 +978,18 @@ class ExploreWorkflow(AbstractWorkflow):
         except OcrInferenceError:
             self._field_active = False
             return False
+        # Reuse the objective OCR. Require a second clue for partially read challenge text.
+        if text.search(r"前往下半海墟|上半得分|下半得分|挑战结束"):
+            self._challenge_until = 0.0
+            self._warmup = None
+            self._resume_until = 0.0
+        elif (text.search(r"完成[上下]半挑战") or
+              (text.search(r"[上下]半.战|轮次.*[/／]6") and text.search(r"倒计时|积分|计分"))):
+            if now >= self._challenge_until:
+                logger.info("Explore combat: wave challenge detected")
+            self._challenge_until = now + 5
+            if self._warmup is not None and now < self._resume_until:
+                self._resume_until = now + 10
         active = bool(text.search(self.ctx.tr(I18nText.DefeatTheTdsInTheTacetField)))
         if active and not self._field_active:
             self._next_field_check = now  # Confirm on the next frame before starting.
@@ -1019,10 +1031,17 @@ class ExploreWorkflow(AbstractWorkflow):
             rechecking = now < self._okww_recheck_until
             cues = self._combat_detector.okww_cues(img, world_hud=self.ui.is_on_homepage(img),
                                                   fighting=fighting or rechecking)
+            if fighting and recovery.waiting_for_hud(now, cues.hud_visible):
+                self._encounter.observe(True, now)
+                return
             field = cues.hud_visible and not cues.locked and self._tacet_field_active(img, now)
-            self._encounter.observe(cues.locked or cues.enemy_bar or field, now)
+            # Only resume a previously engaged challenge. The objective alone must
+            # not initiate combat while the player is entering or leaving the arena.
+            wave = cues.hud_visible and now < self._challenge_until
+            resume_wave = wave and self._warmup is not None and (fighting or now < self._resume_until)
+            self._encounter.observe(cues.locked or cues.enemy_bar or field or resume_wave, now)
             can_start = combat is None and self._encounter.active and not self._encounter.handled
-            if can_start and (cues.locked or field):
+            if can_start and (cues.locked or field or resume_wave):
                 self._start_combat(img, automatic=True, preserve_target_lock=True)
                 fighting = self.combat_system is not None
                 self._encounter.handled = fighting
@@ -1035,7 +1054,8 @@ class ExploreWorkflow(AbstractWorkflow):
                 return
             if field and not fighting:
                 return
-            if not field and recovery.expired(now, enemy_bar=cues.enemy_bar, fighting=fighting):
+            expired = recovery.expired(now, enemy_bar=cues.enemy_bar, fighting=fighting)
+            if expired and not field and not resume_wave:
                 logger.info("Explore combat: target lock not recovered (%s, enemy_bar=%s)",
                             "retarget" if fighting else "before start", cues.enemy_bar)
                 if fighting:
@@ -1045,18 +1065,20 @@ class ExploreWorkflow(AbstractWorkflow):
                     recovery.delay_retry(now)
                 return
             if (cues.hud_visible and (fighting or cues.enemy_bar) and self.ui.is_set()
-                    and self._is_foreground_window() and recovery.can_click(now, interval=3 if field else 0.5)):
+                    and recovery.can_click(now, interval=3 if field else recovery.retry_interval(now))):
                 if self._target_input is None:
                     self._target_input = PostMessageCombatInput(self.ctx.window_service)
-                self._target_input.click("middle", 0.02, self.ui.sleep)
+                self._target_input.click("middle", 0.05, self.ui.sleep)
 
     def _recheck_after_okww_combat(self):
         self._stop_combat()
+        self._resume_until = time.monotonic() + 10
         self._encounter = Encounter()
         self._okww_recheck_until = time.monotonic() + OKWW_RECHECK_SECONDS
 
     def _start_combat(self, img, *, automatic=False, preserve_target_lock=False):
-        if not self.ui.is_set() or not self._is_foreground_window():
+        background_combat = automatic and preserve_target_lock
+        if not self.ui.is_set() or (not background_combat and not self._is_foreground_window()):
             return
         if not automatic and not self.ui.is_on_homepage(img):
             logger.warning("[%03d] Not in the overworld", self.count)
@@ -1077,11 +1099,17 @@ class ExploreWorkflow(AbstractWorkflow):
         frames = ExploreCombatFrames(images) if preserve_target_lock else None
         combat_system = create_combat_system(
             self.ctx, self.ctx.control_service, frames if frames is not None else images, open_world=True)
+        if background_combat:
+            combat_system.allow_background = True
+            if self._warmup is None or time.monotonic() >= self._resume_until:
+                self._warmup = CombatWarmup()
+                logger.info("Explore combat: new opening rotation")
+            combat_system.set_warmup(self._warmup)
         combat_system.set_resonators(members, is_print=False)
         combat_system.is_async = True
         combat_system.check_boss_hp = False
         combat_system.auto_pickup = self.ctx.runtime.cfg.explore.autoPickup if automatic else True
-        if not self.ui.is_set() or not self._is_foreground_window():
+        if not self.ui.is_set() or (not background_combat and not self._is_foreground_window()):
             return
         combat_system.start(10 * 60, reset_camera=not preserve_target_lock)
         self.combat_system = combat_system
@@ -1104,6 +1132,8 @@ class ExploreWorkflow(AbstractWorkflow):
     def _stop_combat_from_hotkey(self, key_name):
         logger.info("[%03d] '%s' stop", self.count, key_name)
         self.count += 1
+        self._warmup = None
+        self._resume_until = 0.0
         self._encounter.suppress(time.monotonic())
         self._stop_combat()
 

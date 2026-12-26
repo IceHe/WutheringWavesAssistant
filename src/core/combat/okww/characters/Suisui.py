@@ -6,8 +6,8 @@ from .BaseChar import BaseChar, SwitchPriority
 
 class Suisui(BaseChar):
     ATTACK_INTERVAL = 0.1
-    FORTE_TIMEOUT = 26.0
-    CONCERTO_TIMEOUT = 12.0
+    FORTE_TIMEOUT = 4.0
+    CONCERTO_TIMEOUT = 2.0
     FORTE3_SWITCH_LOCKOUT = 16.0
     MAIN_DPS_FORTE3_SWITCH_LOCKOUT = 32
 
@@ -34,55 +34,66 @@ class Suisui(BaseChar):
                 self.heavy_attack(1.5)
             self.click_resonance()
             self.should_heavy = False
-        while self.time_elapsed_accounting_for_freeze(start) < self.FORTE_TIMEOUT:
-            if self.forte3_available():
-                self.logger.debug('forte3 available')
-                break
-            elif self.forte2_available() or self.forte3_available():
-                self.logger.debug('forte2 available')
-                for i in range(7):
-                    if self.forte3_available():
-                        break
-                    self.click(after_sleep=0.1)
-                break
+        # Missing HUD templates must not prevent a ready liberation or a switch.
+        next_log = 0.0
+        forte2_at = None
+        while True:
             self.cycle_start()
-            if not self.has_intro:
-                if self.try_e():
-                    # do_perform switches once after this returns; switching here too
-                    # sent a second switch from a character no longer on field.
-                    return
+            self.task.next_frame()
+            elapsed = self.time_elapsed_accounting_for_freeze(start)
+            f2 = self.match_score(Labels.suisui_forte2)
+            f3 = self.match_score(Labels.suisui_forte3)
+            e = self.match_score(Labels.suisui_e1)
+            con = self.task.get_current_con()
+            ready = self.task.use_liberation and self.liberation_available()
+            if f2 >= 0.75 and forte2_at is None:
+                forte2_at = elapsed
+            finish = (f3 >= 0.75 or con == 1 or elapsed >= self.FORTE_TIMEOUT
+                      or (forte2_at is not None and elapsed - forte2_at >= 0.7))
+            if elapsed >= next_log or finish or e >= 0.8:
+                self.logger.info(
+                    "Suisui intro=%s elapsed=%.2f forte2=%.3f forte3=%.3f e1=%.3f "
+                    "con=%.3f ring=%s liberation_ready=%s",
+                    self.has_intro, elapsed, f2, f3, e, con, self.ring_index, ready)
+                next_log = elapsed + 1
+            if e >= 0.8:
+                self.try_e()
+                self.task.next_frame()
+                ready = self.task.use_liberation and self.liberation_available()
+                break
+            if finish:
+                break
             self.click()
             self.cycle_sleep(self.ATTACK_INTERVAL)
-        else:
-            self.logger.warning('Suisui forte3 detection timed out')
-            return
 
-        liberation_clicked = False
+        if ready:
+            cast = self.click_liberation(wait_if_cd_ready=0)
+            self.logger.info("Suisui liberation cast=%s", cast)
+        if con == 1 or (f3 < 0.75 and forte2_at is None):
+            return
         start = time.time()
         while self.time_elapsed_accounting_for_freeze(start) < self.CONCERTO_TIMEOUT:
-            if not liberation_clicked:
-                liberation_clicked = self.click_liberation(wait_if_cd_ready=0)
-                if liberation_clicked:
-                    self.task.next_frame()
-                    continue
-            if self.is_con_full() and self.forte3_available():
+            if self.is_con_full():
+                return
+            if self.match_score(Labels.suisui_e1) >= 0.8:
+                self.try_e()
                 return
             self.click(after_sleep=0.1)
-        self.logger.warning('Suisui concerto fill timed out')
+
+    def match_score(self, label):
+        match = self.task.find_one(label, threshold=-1)
+        return match.confidence if match is not None else -1.0
 
     def try_e(self):
-        if self.task.find_one(Labels.suisui_e1):
-            start = time.time()
-            while self.task.find_one(Labels.suisui_e1) and self.time_elapsed_accounting_for_freeze(start) < 2:
-                self.send_resonance_key()
-                self.sleep(0.05)
-            return True
-
-    def forte3_available(self):
-        return bool(self.task.find_one(Labels.suisui_forte3, threshold=0.75))
-
-    def forte2_available(self):
-        return bool(self.task.find_one(Labels.suisui_forte2, threshold=0.75))
+        # Recheck the refreshed icon before retrying to avoid spamming E.
+        for attempt in range(3):
+            self.send_resonance_key()
+            self.sleep(0.15)
+            self.task.next_frame()
+            score = self.match_score(Labels.suisui_e1)
+            self.logger.info("Suisui E attempt=%d e1_after=%.3f", attempt + 1, score)
+            if score < 0.8:
+                return
 
     def switch_out(self, con_full=False):
         super().switch_out(con_full=con_full)

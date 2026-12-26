@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 import re
 import time
 from decimal import Decimal, ROUND_DOWN, ROUND_UP
@@ -17,7 +18,55 @@ class NotInCombatException(Exception):
     """A character action could not continue on the current combat screen."""
 
 
+@lru_cache(maxsize=8)
+def _con_ring_geometry(h, w):
+    # Pixel positions and angle bins depend only on the HUD crop size.
+    center_y, center_x = (h - 1) / 2, (w - 1) / 2
+    yy, xx = np.mgrid[0:h, 0:w]
+    distance = np.hypot(yy - center_y, xx - center_x)
+    band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
+    angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
+    bin_size = 360 / CON_ANGLE_BINS
+    return band, (angles / bin_size).astype(int) % CON_ANGLE_BINS
+
+
+class CombatWarmup:
+    """One opening rotation, shared across worker restarts in the same encounter."""
+
+    def __init__(self):
+        self.started = time.monotonic()
+        self.completed = False
+        self.visited = set()
+
+    @property
+    def active(self):
+        if not self.completed and time.monotonic() - self.started >= 20:
+            self.finish("20s timeout")
+        return not self.completed
+
+    def finish(self, reason):
+        self.completed = True
+        logger.info("OKWW warmup complete: %s", reason)
+
+    def switched(self, current, target, full_con, team):
+        if not self.active:
+            return
+        self.visited.add(current.index)
+        if current.is_healer and full_con:
+            self.finish("healer outro")
+        elif target.is_main_dps and current.is_sub_dps and full_con:
+            self.finish("sub DPS outro to main DPS")
+        elif target.is_main_dps and all(c.index in self.visited for c in team if c is not None):
+            self.finish("full rotation")
+
+
 class Rotation:
+    warmup: CombatWarmup | None = None
+
+    @property
+    def warming_up(self):
+        return self.warmup is not None and self.warmup.active
+
     CD_OCR_REFERENCE_ASPECT_RATIO = 16 / 9
     CD_OCR_SLOTS = (
         ('resonance', 0.82, 0.86),
@@ -181,13 +230,10 @@ class Rotation:
             return True
 
     def box_highlighted(self, name):
-        current = self.calculate_color_percentage(text_white_color,
-                                                  self.get_box_by_name(f'box_{name}'))
-        if current > 0:
-            current = 1
-        else:
-            current = 0
-        return current
+        if name not in self._skill_highlights:
+            box = self.get_box_by_name(f'box_{name}')
+            self._skill_highlights[name] = int(self.calculate_color_percentage(text_white_color, box) > 0)
+        return self._skill_highlights[name]
 
     def _oldest_switch_target(self, chars):
         chars = [char for char in chars if char is not None]
@@ -344,6 +390,12 @@ class Rotation:
         highest_priority = max(priority for priority, _ in prioritized_candidates)
         candidates = [char for priority, char in prioritized_candidates if priority == highest_priority]
 
+        if self.warming_up and current_char.is_main_dps and highest_priority < SwitchPriority.MUST:
+            for _, char in prioritized_candidates:
+                if (char.is_healer and char.index not in self.warmup.visited
+                        and not self._target_has_switch_cd(char)):
+                    return self._log_switch_choice(current_char, char, has_intro, "warmup_healer")
+
         if has_intro:
             if highest_priority >= SwitchPriority.MUST:
                 target = self._oldest_switch_target(candidates) or current_char
@@ -474,6 +526,8 @@ class Rotation:
                 self.in_liberation = False
                 if not has_intro:
                     current_char.f_break(check_f_on_switch=True)
+                if self.warmup is not None:
+                    self.warmup.switched(current_char, switch_to, has_intro and not free_intro, self.chars)
                 self._record_switch_chain(current_char, switch_to, has_intro)
                 current_char.switch_out(con_full=has_intro)
                 switch_to.is_current_char = True
@@ -628,19 +682,13 @@ class Rotation:
         if image is None or image.size == 0 or ring_index < 0:
             return 0
         h, w = image.shape[:2]
-        center_y, center_x = (h - 1) / 2, (w - 1) / 2
+        band, bins = _con_ring_geometry(h, w)
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        yy, xx = np.mgrid[0:h, 0:w]
-        distance = np.hypot(yy - center_y, xx - center_x)
-        band = (distance >= h * CON_RING_INNER_RATIO) & (distance <= h * CON_RING_OUTER_RATIO + 1)
         hue_diff = np.abs(hsv[..., 0].astype(np.int16) - con_hues[ring_index])
         hue_diff = np.minimum(hue_diff, 180 - hue_diff)
         mask = (band & (hue_diff <= CON_HUE_TOLERANCE) & (hsv[..., 1] >= CON_MIN_SATURATION)
                 & (hsv[..., 2] >= CON_MIN_VALUE))
-        angles = (np.degrees(np.arctan2(xx - center_x, center_y - yy)) + 360) % 360
-        bin_size = 360 / CON_ANGLE_BINS
-        counts = np.bincount((angles[mask] / bin_size).astype(int) % CON_ANGLE_BINS,
-                             minlength=CON_ANGLE_BINS)
+        counts = np.bincount(bins[mask], minlength=CON_ANGLE_BINS)
         covered = counts >= CON_MIN_PIXELS_PER_BIN
         if covered.all():
             return 1

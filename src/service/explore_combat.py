@@ -104,15 +104,36 @@ class OKWWTargetRecovery:
         self._started_at = None
         self._last_bar_at = None
         self._next_attempt = 0.0
+        self._hidden_since = None
+
+    def waiting_for_hud(self, now, visible):
+        if visible:
+            self._hidden_since = None
+            return False
+        if self._hidden_since is None:
+            # A finisher can hide the HUD after the previous wave loses its last bar.
+            self.reset()
+            self._hidden_since = now
+        return now - self._hidden_since < 6.0
 
     def expired(self, now, *, enemy_bar, fighting):
         if self._started_at is None:
             self._started_at = now
         if fighting and enemy_bar:
             self._last_bar_at = now
+        elapsed = now - self._started_at
+        if not fighting:
+            return elapsed >= 3
+        # Search actively for three seconds, then confirm another three seconds
+        # without combat evidence. A visible bar can belong to an unreachable mob.
         if self._last_bar_at is None:
-            return now - self._started_at >= 3
-        return now - self._started_at >= 30 or now - self._last_bar_at >= 1.2
+            return elapsed >= 6
+        return elapsed >= 30 or now - self._last_bar_at >= 3
+
+    def retry_interval(self, now):
+        if self._started_at is not None and now - self._started_at >= 3:
+            return 1.0
+        return 0.5
 
     def can_click(self, now, *, interval=0.5):
         if now < self._next_attempt:

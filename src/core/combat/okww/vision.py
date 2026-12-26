@@ -8,7 +8,6 @@ import re
 import cv2
 import numpy as np
 
-from src.core.geometry import BBox
 
 from .compat import binarize_for_matching, color_range_to_bound, isolate_gua_strokes, text_white_color
 
@@ -232,12 +231,12 @@ class Vision:
     def ocr(self, x, y, to_x, to_y, *, frame_processor=None, match=None):
         left, top = self.width_of_screen(x), self.height_of_screen(y)
         right, bottom = self.width_of_screen(to_x), self.height_of_screen(to_y)
-        roi = BBox(left, top, right, bottom)
-        if frame_processor is None:
-            frame = self.frame
-        else:
-            frame = self.frame.copy()
-            frame[top:bottom, left:right] = frame_processor(frame[top:bottom, left:right])
-        texts = self._ocr().query(frame, roi=roi).results or []
-        return [Box(t.x1, t.y1, t.x2 - t.x1, t.y2 - t.y1, t.score or 0, t.text)
+        # Cooldown digits occupy a small strip. Keep OCR coordinates screen-relative.
+        crop = self.frame[top:bottom, left:right]
+        if not crop.size:
+            return []
+        if frame_processor is not None:
+            crop = frame_processor(crop.copy())
+        texts = self._ocr().query(crop).results or []
+        return [Box(left + t.x1, top + t.y1, t.x2 - t.x1, t.y2 - t.y1, t.score or 0, t.text)
                 for t in texts if match is None or match.search(t.text)]

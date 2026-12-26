@@ -38,18 +38,24 @@ class Chisa(BaseChar):
         self.click_echo(time_out=0)
 
         start = time.time()
+        retry_liberation_at = 0.0
+        retry_forte_at = 0.0
         while self.time_elapsed_accounting_for_freeze(start) < duration:
             self.cycle_start()
             if self.is_con_full():
                 return self.switch_next_char()
-            if self.liberation_available():
-                self.click_liberation(wait_if_cd_ready=0)
-            elif self.is_forte_full():
+            if time.monotonic() >= retry_liberation_at and self.liberation_available():
+                if self.click_liberation(wait_if_cd_ready=0, send_click=True):
+                    self.cycle_sleep()
+                    continue
+                retry_liberation_at = time.monotonic() + 2
+                self.logger.info("Chisa liberation unconfirmed, resume attacks")
+            if time.monotonic() >= retry_forte_at and self.is_forte_full():
                 if self.perform_forte():
                     break
-            elif self.click_resonance(time_out=0)[0]:
-                pass
-            else:
+                retry_forte_at = time.monotonic() + 2
+                self.click()
+            elif not self.click_resonance(time_out=0)[0]:
                 self.click()
             self.cycle_sleep()
 
@@ -88,7 +94,10 @@ class Chisa(BaseChar):
         if self.flying():
             self.wait_down()
         self.task.send_key(self.get_resonance_key(), down_time=1.2)
+        self.task.next_frame()
         if self.is_forte_full():
+            self.logger.info("Chisa forte still full after holding E")
             return False
+        self.logger.info("Chisa forte consumed, starting charged attack")
         self.heavy_attack(3.5)
         return True

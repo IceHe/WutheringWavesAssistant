@@ -786,6 +786,7 @@ def boss_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
 def explore_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
     try:
 
+        spec.ocr_use_gpu = spec.ocr_use_gpu or spec.user_config.rebuild().explore.autoCombat is not False
         ctx, container = task_init(event, spec, ipc, source=MsgSource.EXPLORE_TASK, **kwargs)
         logger.info(f"探索任务开始运行, task_id: {spec.task_id}")
         create_parent_monitor(event, spec.leader_pid)

@@ -205,7 +205,14 @@ class AbstractOcrService(OCRService, ABC):
             self._device = Device.Auto
         logger.debug(f"device: {self._device}")
 
-        self._device: Device = self.resolve_device()
+        self._explore_gpu = getattr(context.spec, "task_name", None) == "ExploreTask"
+        try:
+            self._device = self.resolve_device()
+        except (ImportError, OSError, RuntimeError):
+            if not self._explore_gpu:
+                raise
+            logger.exception("Explore OCR GPU detection failed, switching to CPU")
+            self._device = Device.CPU
         self.ocr_use_gpu = self._device.is_gpu()
 
     def _infer(self, predict, img, **kwargs):
@@ -264,9 +271,34 @@ class RapidOcrServiceImpl(AbstractOcrService):
         logger.debug("Initializing %s", self.__class__.__name__)
         super().__init__(context, window_service, img_service)
 
-        self._engine = rapidocr_util.create_ocr(
-            use_gpu=self._device == Device.CUDA, use_dml=self._device == Device.DML)
+        self._explore_gpu = self._explore_gpu and self.ocr_use_gpu
+        try:
+            self._engine = rapidocr_util.create_ocr(
+                use_gpu=self._device == Device.CUDA, use_dml=self._device == Device.DML)
+        except Exception:
+            if not self._explore_gpu:
+                raise
+            self._use_cpu_engine()
         self._last_time = time.time()
+
+    def _use_cpu_engine(self):
+        logger.exception("Explore OCR GPU failed, switching to CPU")
+        self._engine = rapidocr_util.create_ocr()
+        self._device = Device.CPU
+        self.ocr_use_gpu = self._explore_gpu = False
+
+    def _run_rapidocr(self, img, **kwargs):
+        with self._inference_lock:
+            try:
+                return self._engine(img, **kwargs)
+            except RuntimeError as error:
+                if not self._explore_gpu:
+                    raise OcrInferenceError(str(error)) from error
+                self._use_cpu_engine()
+                try:
+                    return self._engine(img, **kwargs)
+                except RuntimeError as retry_error:
+                    raise OcrInferenceError(str(retry_error)) from retry_error
 
     def search_text(self, results: list[TextPosition], target: str) -> TextPosition | None:
         for result in results:
@@ -321,7 +353,7 @@ class RapidOcrServiceImpl(AbstractOcrService):
         raise NotImplementedError("不支持的识别方式")
 
     def _ocr_det_rec(self, img: np.ndarray) -> list[TextPosition]:
-        output = self._infer(self._engine, img, use_det=True, use_rec=True, use_cls=False)
+        output = self._run_rapidocr(img, use_det=True, use_rec=True, use_cls=False)
         positions = RapidocrPosition.format(output)
         return positions
 
@@ -355,10 +387,10 @@ class RapidOcrServiceImpl(AbstractOcrService):
         img = itf.prepare(img, roi=roi)
         # logger.debug(f"img shape2: {img.shape}")
         if det is True and rec is True and cls is False:
-            output = self._infer(self._engine, img, use_det=True, use_rec=True, use_cls=False)
+            output = self._run_rapidocr(img, use_det=True, use_rec=True, use_cls=False)
             result = RapidocrTextBox.format(output)
         elif det is False and rec is True and cls is False:
-            output = self._infer(self._engine, img, use_det=False, use_rec=True, use_cls=False)
+            output = self._run_rapidocr(img, use_det=False, use_rec=True, use_cls=False)
             result = RapidocrRecTextBox.format(output)
         else:
             raise NotImplementedError("不支持的识别方式")
