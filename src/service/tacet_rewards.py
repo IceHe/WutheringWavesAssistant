@@ -12,6 +12,7 @@ from src.service.common_workflow import RoiEx
 
 logger = logging.getLogger(__name__)
 
+FORGERY_CLAIM_BUTTONS = [I18nText.ForgeryClaim, I18nText.ForgeryClaimX2]
 TACET_CLAIM_BUTTONS = [I18nText.TacetFieldClaim, I18nText.TacetFieldClaimX2]
 _OPPOSITE_DIRECTION = {"left": "right", "right": "left", "up": "down", "down": "up"}
 
@@ -42,12 +43,20 @@ def _movement_to_waypoint(marker: Box, width: int, height: int, last_direction: 
 
 
 def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) -> bool:
+    return _open_reward_dialog(ctx, ui, TACET_CLAIM_BUTTONS, timeout)
+
+
+def open_forgery_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) -> bool:
+    return _open_reward_dialog(ctx, ui, FORGERY_CLAIM_BUTTONS, timeout)
+
+
+def _open_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout: float) -> bool:
     """Follow the reward waypoint and leave the full claim dialog in ui's OCR snapshot."""
-    logger.info("Searching for the tacet reward using the OKWW waypoint")
+    logger.info("Searching for the reward using the OKWW waypoint")
     ui.activate()
     deadline = time.monotonic() + timeout
     dialogue = RoiEx(ctx).dialogue
-    claim_text = ctx.tr(TACET_CLAIM_BUTTONS)
+    claim_text = ctx.tr(buttons)
     prompt_text = ctx.tr(I18nText.ClaimRewards)
     control = ctx.control_service
     last_direction = None
@@ -74,7 +83,7 @@ def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) 
             if ui.wait(timeout=min(deadline - time.monotonic(), 3.0)).until(
                     lambda: ui.snapshot().search(claim_text)):
                 return True
-            logger.warning("Tacet reward interaction did not open the claim dialog")
+            logger.warning("Reward interaction did not open the claim dialog")
             return False
 
         marker = RewardWaypointVision(frame).find_waypoint()
@@ -103,7 +112,7 @@ def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) 
                 and abs(last_progress.y - marker.y) < height * 0.01):
             stationary_steps += 1
             if stationary_steps >= 6:
-                logger.warning("Tacet reward waypoint did not move after six steps")
+                logger.warning("Reward waypoint did not move after six steps")
                 return False
         else:
             last_progress = marker
@@ -113,7 +122,7 @@ def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) 
         if _OPPOSITE_DIRECTION.get(last_direction) == direction:
             reversals += 1
             if reversals >= 3:
-                logger.warning("Tacet reward navigation kept reversing direction")
+                logger.warning("Reward navigation kept reversing direction")
                 return False
             seconds = 0.08
         elif direction != last_direction:
@@ -124,7 +133,7 @@ def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) 
         last_direction = direction
         ui.sleep(0.10)
 
-    logger.warning("Timed out searching for the tacet reward waypoint")
+    logger.warning("Timed out searching for the reward waypoint")
     return False
 
 

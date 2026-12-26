@@ -502,6 +502,18 @@
         <translation>拖動調整帳號順序</translation>
     </message>
     <message>
+        <source>Choose a valid weekly challenge on row {row}.</source>
+        <translation>請在第 {row} 行選擇有效的週本。</translation>
+    </message>
+    <message>
+        <source>Run weekly challenge for this account</source>
+        <translation>此帳號執行週本</translation>
+    </message>
+    <message>
+        <source>Weekly Challenge</source>
+        <translation>週本</translation>
+    </message>
+    <message>
         <source>Run dailies for this account</source>
         <translation>為此帳號執行日常</translation>
     </message>

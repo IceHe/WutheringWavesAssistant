@@ -31,7 +31,8 @@ class DailyAccountRowsTest(unittest.TestCase):
                  paramConfig.dailyAccountTacetSuppression, paramConfig.dailyAccountForgeryChallenge,
                  paramConfig.dailyAccountTacetDiscordNest, paramConfig.dailyAccountDisabledSuffixes,
                  paramConfig.dailyAccountTacetSuppressionDisabledSuffixes,
-                 paramConfig.dailyAccountForgeryChallengeDisabledSuffixes)
+                 paramConfig.dailyAccountForgeryChallengeDisabledSuffixes, paramConfig.dailyAccountWeeklyChallenge,
+                 paramConfig.dailyAccountWeeklyChallengeDisabledSuffixes)
         original = [paramConfig.get(item) for item in items]
         for item, value in zip(items, original):
             self.addCleanup(paramConfig.set, item, value, False)
@@ -39,7 +40,7 @@ class DailyAccountRowsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "param-config.json"
             with patch.object(paramConfig._cfg, "file", path):
-                for item, value in zip(items, (False, "6663, 9892", {}, {}, {}, [], [], [])):
+                for item, value in zip(items, (False, "6663, 9892", {}, {}, {}, [], [], [], {}, [])):
                     paramConfig.set(item, value, save=False)
                 widget = DailyWidget()
                 self.addCleanup(widget.close)
@@ -62,7 +63,7 @@ class DailyAccountRowsTest(unittest.TestCase):
                 self.assertTrue(second.enabled_switch.isChecked())
                 self.assertTrue(first.dungeon_checkbox.isChecked())
                 self.assertTrue(first.forgery_checkbox.isChecked())
-                self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, {}, [], [], []))
+                self.assertEqual(rows.configuration(require_minimum=True), ("6663, 9892", {}, {}, {}, [], [], [], {}, []))
 
                 def select(combo, dungeon_id):
                     model = combo.model()
@@ -75,6 +76,14 @@ class DailyAccountRowsTest(unittest.TestCase):
                     combo.setCurrentModelIndex(index)
 
                 stillness, flames = I18nText.TacetFieldHeartOfStillness, I18nText.TacetFieldHeartOfFlames
+                app.processEvents()
+                self.assertGreater(first.dungeon_checkbox.x(), first.enabled_switch.geometry().right())
+                self.assertEqual(first.weekly_checkbox.x(), first.forgery_checkbox.x())
+                self.assertEqual(first.weekly_label.text(), "周本")
+                weekly = I18nText.AnchorThatDefinesTheEra
+                select(first.weekly, weekly)
+                second.weekly_checkbox.click()
+                self.assertFalse(second.weekly.isEnabled())
                 select(first.dungeon, stillness)
                 select(second.dungeon, flames)
                 wingfall, silent = I18nText.WingfallChasm, I18nText.SilentChasm
@@ -183,7 +192,8 @@ class DailyAccountRowsTest(unittest.TestCase):
                 editor = reopened.dailyAccountRows
                 self.assertEqual(editor.configuration(require_minimum=True),
                                  ("917A, 9892, 6663", {"6663": stillness, "9892": flames},
-                                  selected_forgeries, selected_nests, ["9892"], ["6663"], ["9892"]))
+                                  selected_forgeries, selected_nests, ["9892"], ["6663"], ["9892"],
+                                  {"6663": weekly}, ["9892"]))
                 row, disabled, last = editor._rows()
                 self.assertFalse(disabled.enabled_switch.isChecked())
                 self.assertFalse(disabled.forgery_checkbox.isChecked())

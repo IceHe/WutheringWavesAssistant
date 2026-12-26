@@ -88,6 +88,10 @@ class QWeeklyChallenge:
     reward: str
     enable: bool
 
+    @property
+    def icons(self):
+        return [*self.iconMonsterHead, *self.iconMout]
+
 
 @dataclass
 class QTacetDiscordNest:
@@ -2271,7 +2275,8 @@ class DailyWidget(MyScrollArea):
         self.multiAccountCheckBox.setToolTip(self.tr("Run dailies in the listed order using saved game accounts."))
         nests = self.tacetDiscordNestNewFederation + self.tacetDiscordNestMengzhou + self.tacetDiscordNestLahaiRoi
         self.dailyAccountRows = DailyAccountRows(
-            self.tacetSuppressionList, self.forgeryChallengeList, nests, self.container)
+            self.tacetSuppressionList, self.forgeryChallengeList, nests, self.container,
+            weeklies=self.weeklyChallengeList)
 
         self.buttonGroup = [
             self.tacetSuppressionCheckBox,
@@ -2599,7 +2604,9 @@ class DailyWidget(MyScrollArea):
                                       paramConfig.get(paramConfig.dailyAccountTacetDiscordNest),
                                       paramConfig.get(paramConfig.dailyAccountDisabledSuffixes),
                                       paramConfig.get(paramConfig.dailyAccountTacetSuppressionDisabledSuffixes),
-                                      paramConfig.get(paramConfig.dailyAccountForgeryChallengeDisabledSuffixes))
+                                      paramConfig.get(paramConfig.dailyAccountForgeryChallengeDisabledSuffixes),
+                                      paramConfig.get(paramConfig.dailyAccountWeeklyChallenge),
+                                      paramConfig.get(paramConfig.dailyAccountWeeklyChallengeDisabledSuffixes))
         self.dailyAccountRows.setVisible(self.multiAccountCheckBox.isChecked())
         self.__updateTacetWaypointEnabled()
 
@@ -2654,7 +2661,8 @@ class DailyWidget(MyScrollArea):
         items = (paramConfig.dailyAccountSuffixes, paramConfig.dailyAccountTacetSuppression,
                  paramConfig.dailyAccountForgeryChallenge, paramConfig.dailyAccountTacetDiscordNest,
                  paramConfig.dailyAccountDisabledSuffixes, paramConfig.dailyAccountTacetSuppressionDisabledSuffixes,
-                 paramConfig.dailyAccountForgeryChallengeDisabledSuffixes)
+                 paramConfig.dailyAccountForgeryChallengeDisabledSuffixes, paramConfig.dailyAccountWeeklyChallenge,
+                 paramConfig.dailyAccountWeeklyChallengeDisabledSuffixes)
         values = self.dailyAccountRows.configuration(require_minimum=require_minimum)
         if values == tuple(paramConfig.get(item) for item in items):
             return

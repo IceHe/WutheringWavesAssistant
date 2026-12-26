@@ -70,6 +70,27 @@ class TacetRewardNavigatorTest(unittest.TestCase):
         self.assertEqual(self.ui.snapshot.call_args, call())
         self.assertEqual(self.ui.search.call_args, call(self.ctx.tr(tacet_rewards.TACET_CLAIM_BUTTONS)))
 
+    def test_forgery_follows_marker_and_checks_forgery_buttons(self):
+        self.ui.grap.side_effect = [self.frame_with_waypoint(100, 160), self.blank]
+        self.ui.search.side_effect = [False, True, True]
+        with patch.object(daily_workflow, "object_detection") as fallback:
+            self.assertTrue(daily_workflow._open_forgery_rewards(self.ctx, self.ui, "8212"))
+        self.control.left.assert_called_once()
+        self.ui.pick_up.assert_called_once_with()
+        self.ui.search.assert_called_with(self.ctx.tr([I18nText.ForgeryClaim, I18nText.ForgeryClaimX2]))
+        fallback.assert_not_called()
+
+    def test_forgery_fallback_does_not_repeat_interaction_if_dialog_opens(self):
+        for checks, calls in (([True], 0), ([False, True], 1), ([False, False, True], 1)):
+            with self.subTest(checks=checks), patch.object(daily_workflow, "open_forgery_reward_dialog",
+                                                           return_value=False), patch.object(
+                    daily_workflow, "object_detection", return_value=True) as fallback:
+                self.ui.pick_up.reset_mock()
+                self.ui.search.side_effect = checks
+                self.assertTrue(daily_workflow._open_forgery_rewards(self.ctx, self.ui, "8212"))
+                self.assertEqual(fallback.call_count, calls)
+                self.assertEqual(self.ui.pick_up.call_count, int(len(checks) == 3))
+
     def test_low_waypoint_near_center_uses_short_backward_step(self):
         low_right = self.frame_with_waypoint(705, 516)
         self.ui.grap.side_effect = [low_right, self.blank]

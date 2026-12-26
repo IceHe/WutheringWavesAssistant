@@ -75,7 +75,7 @@ class DailyRuntimeConfig:
 
     def __init__(self, cfg: DailyConfig):
         self._cfg: DailyConfig = cfg
-        self.weeklyChallenge: bool = bool(cfg.weeklyChallenge)
+        self.weeklyChallengeId = cfg.weeklyChallenge
         self.weeklyChallengeOpen: bool = bool(cfg.weeklyChallengeOpen)
         self.tacetSuppressionId = cfg.tacetSuppression
         self.tacetSuppressionOpen: bool = bool(cfg.tacetSuppressionOpen)
@@ -104,28 +104,15 @@ class DailyRuntimeConfig:
         self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)
         self.accountTacetSuppression = cfg.accountTacetSuppression
         self.accountForgeryChallenge = cfg.accountForgeryChallenge
+        self.accountWeeklyChallenge = cfg.accountWeeklyChallenge
         self.accountTacetSuppressionDisabledSuffixes = frozenset(cfg.accountTacetSuppressionDisabledSuffixes)
         self.accountForgeryChallengeDisabledSuffixes = frozenset(cfg.accountForgeryChallengeDisabledSuffixes)
+        self.accountWeeklyChallengeDisabledSuffixes = frozenset(cfg.accountWeeklyChallengeDisabledSuffixes)
         self.accountTacetDiscordNest = cfg.accountTacetDiscordNest
 
-        self.__init_weeklyChallenge()
         self.__init_simulationChallenge()
         self.__init_bossChallenge()
         self.__init_nightmarePurification()
-
-    def __init_weeklyChallenge(self):
-        self.anchorThatDefinesTheEra: bool = self._cfg.weeklyChallenge == I18nText.AnchorThatDefinesTheEra
-        self.ordinanceOfTheInevitable: bool = self._cfg.weeklyChallenge == I18nText.OrdinanceOfTheInevitable
-        self.courtOfShackledSouls: bool = self._cfg.weeklyChallenge == I18nText.CourtOfShackledSouls
-        self.seedOfIllusoryOrigin: bool = self._cfg.weeklyChallenge == I18nText.SeedOfIllusoryOrigin
-        self.gateOfTheLostStar: bool = self._cfg.weeklyChallenge == I18nText.GateOfTheLostStar
-        self.cinderniteApocalypse: bool = self._cfg.weeklyChallenge == I18nText.CinderniteApocalypse
-        self.theWheelOfBrokenFate: bool = self._cfg.weeklyChallenge == I18nText.TheWheelOfBrokenFate
-        self.beyondTheCrimsonCurtain: bool = self._cfg.weeklyChallenge == I18nText.BeyondTheCrimsonCurtain
-        self.theFatedConfrontation: bool = self._cfg.weeklyChallenge == I18nText.TheFatedConfrontation
-        self.statueOfTheCrownless: bool = self._cfg.weeklyChallenge == I18nText.StatueOfTheCrownless
-        self.chaoticJuncture: bool = self._cfg.weeklyChallenge == I18nText.ChaoticJuncture
-        self.bellOfArchaicChants: bool = self._cfg.weeklyChallenge == I18nText.BellOfArchaicChants
 
     def __init_simulationChallenge(self):
         self.resonancePotion: bool = self._cfg.simulationChallenge == I18nText.ResonancePotion

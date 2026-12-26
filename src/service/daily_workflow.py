@@ -24,7 +24,8 @@ from src.service.common_workflow import (
     object_detection, search_icon_guidebook, AsyncPickup, RoiEx, Slider, is_white_text, ObjectDetector,
     search_icon_terminal_bottom_toolbar,
 )
-from src.service.tacet_rewards import TACET_CLAIM_BUTTONS, claim_tacet_double_reward, open_tacet_reward_dialog
+from src.service.tacet_rewards import (FORGERY_CLAIM_BUTTONS, TACET_CLAIM_BUTTONS, claim_tacet_double_reward,
+                                       open_forgery_reward_dialog, open_tacet_reward_dialog)
 from src.util import img_util
 from src.util.img_sift_util import SIFTFeatureMatcher
 from src.util.img_tile_util import TileGrid
@@ -959,6 +960,28 @@ def _create_daily_combat_system(ctx: NodeContext, local: TaskLocal):
     return local.combat_system
 
 
+def _open_forgery_rewards(ctx: NodeContext, ui: UIOp, suffix: str | None) -> bool:
+    if open_forgery_reward_dialog(ctx, ui):
+        logger.info("Account %s: forgery reward dialog opened via OKWW waypoint", suffix)
+        return True
+
+    claim_text = ctx.tr(FORGERY_CLAIM_BUTTONS)
+    if ui.snapshot().search(claim_text):
+        return True
+    logger.warning("Account %s: switching to object detection for forgery rewards", suffix)
+    found = object_detection(ctx, search_reward=True, timeout=25)
+    if ui.snapshot().search(claim_text):
+        return True
+    if not found:
+        logger.warning("Account %s: forgery reward point not found", suffix)
+        return False
+    if ui.pick_up(2, 0.2).sleep(0.3).wait().until(lambda: ui.snapshot().search(claim_text)):
+        logger.info("Account %s: forgery reward dialog opened via object detection", suffix)
+        return True
+    logger.warning("Account %s: forgery reward interaction failed", suffix)
+    return False
+
+
 @node(NodeName.doForgeryChallenge)
 def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     if local.forgeryChallengeFSM.is_terminal:
@@ -1179,9 +1202,9 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 检查复苏弹窗
                 if ui.search(ctx.tr(I18nText.SelectARevivalItem)):
                     ui.esc().sleep(0.5)
-                elif ui.search(ctx.tr(I18nText.ForgeryClaim)):
+                elif ui.search(ctx.tr(I18nText.ForgeryClaim)) or ui.search(ctx.tr(I18nText.ForgeryClaimX2)):
                     logger.info("Challenge Complete")
-                    logger.debug(f"Found text: {ctx.tr(I18nText.ForgeryClaim)}")
+                    logger.debug("Forgery reward dialog already open")
                     ui.sleep(0.3)
                 else:
                     combat_system.exit_special_state(Morph.Prefer)
@@ -1189,23 +1212,13 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.info("Challenge Complete")
 
                     # 寻找领取奖励交互点
-                    found_reward = object_detection(ctx, search_reward=True, timeout=25)
-                    if not found_reward and local.forgery_double_only:
-                        logger.warning("Account %s: retrying reward search after combat", local.account_suffix)
-                        ui.sleep(0.5)
-                        found_reward = object_detection(ctx, search_reward=True, timeout=25)
-                    if not found_reward:
+                    if not _open_forgery_rewards(ctx, ui, local.account_suffix):
                         ui.esc()
                         if ui.sleep(0.3).wait().until(
                                 lambda: ui.snapshot()
                                         and _close_blitz_mode(ui)
                                         and ui.click_text(ctx.tr(I18nText.ForgeryRestart), delay=0.3, times=2, interval=0.3)):
                             continue
-                        return _fail()
-
-                    # 领取奖励
-                    if not ui.pick_up(2, 0.2).sleep(0.3).wait().until(
-                            lambda: ui.snapshot().search(ctx.tr(I18nText.ForgeryClaim))):
                         return _fail()
 
                 # 获取体力值
@@ -3215,6 +3228,11 @@ class DailyWorkflow(AbstractWorkflow):
         cfg = self.ctx.runtime.cfg.daily
         logger.debug(f"cfg: {cfg}")
         suffix = self.local.account_suffix
+        weekly_id = None
+        if suffix not in cfg.accountWeeklyChallengeDisabledSuffixes:
+            weekly_id = cfg.accountWeeklyChallenge.get(suffix) or (
+                cfg.weeklyChallengeId if cfg.weeklyChallengeOpen else None)
+
         tacet_override = cfg.accountTacetSuppression.get(suffix)
         tacet_enabled = suffix not in cfg.accountTacetSuppressionDisabledSuffixes
         tacet_id = None
@@ -3257,7 +3275,7 @@ class DailyWorkflow(AbstractWorkflow):
         self.local.simulationChallengeFSM.set_enabled(cfg.simulationChallengeOpen and cfg.simulationChallenge)
         self.local.bossChallengeFSM.set_enabled(not tacet_override and cfg.bossChallengeOpen and cfg.bossChallenge)
         self.local.tacetSuppressionFSM.set_enabled(tacet_id is not None)
-        self.local.weeklyChallengeFSM.set_enabled(cfg.weeklyChallengeOpen and cfg.weeklyChallenge)
+        self.local.weeklyChallengeFSM.set_enabled(bool(weekly_id))
         self.local.nightmarePurificationFSM.set_enabled(cfg.nightmarePurificationOpen and cfg.nightmarePurification)
 
         ## ------- Guidebook RecurringChallenges -------
@@ -3305,18 +3323,8 @@ class DailyWorkflow(AbstractWorkflow):
             challenge.set_enabled(challenge.name == tacet_id)
 
         ### ------- Guidebook MaterialCollection WeeklyChallenge -------
-        self.local.anchorThatDefinesTheEraFSM.set_enabled(cfg.anchorThatDefinesTheEra)
-        self.local.ordinanceOfTheInevitableFSM.set_enabled(cfg.ordinanceOfTheInevitable)
-        self.local.courtOfShackledSoulsFSM.set_enabled(cfg.courtOfShackledSouls)
-        self.local.seedOfIllusoryOriginFSM.set_enabled(cfg.seedOfIllusoryOrigin)
-        self.local.gateOfTheLostStarFSM.set_enabled(cfg.gateOfTheLostStar)
-        self.local.cinderniteApocalypseFSM.set_enabled(cfg.cinderniteApocalypse)
-        self.local.theWheelOfBrokenFateFSM.set_enabled(cfg.theWheelOfBrokenFate)
-        self.local.beyondTheCrimsonCurtainFSM.set_enabled(cfg.beyondTheCrimsonCurtain)
-        self.local.theFatedConfrontationFSM.set_enabled(cfg.theFatedConfrontation)
-        self.local.statueOfTheCrownlessFSM.set_enabled(cfg.statueOfTheCrownless)
-        self.local.chaoticJunctureFSM.set_enabled(cfg.chaoticJuncture)
-        self.local.bellOfArchaicChantsFSM.set_enabled(cfg.bellOfArchaicChants)
+        for challenge in self.local.weeklyChallengeFSM.children:
+            challenge.set_enabled(challenge.name == weekly_id)
 
         ### ------- Guidebook MaterialCollection NightmarePurification -------
         self.local.honamiCityNightmareNestFSM.set_enabled(cfg.honamiCityNightmareNest)

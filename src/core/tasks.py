@@ -643,6 +643,10 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                     if (suffix not in cfg.accountForgeryChallengeDisabledSuffixes
                             and forgery_id is not None and forgery_id not in Dungeon.ForgeryChallenge):
                         raise ValueError(f"Unknown forgery challenge {forgery_id!r} for account ending in {suffix}")
+                    weekly_id = cfg.accountWeeklyChallenge.get(suffix)
+                    if (suffix not in cfg.accountWeeklyChallengeDisabledSuffixes
+                            and weekly_id is not None and weekly_id not in Dungeon.WeeklyChallenge):
+                        raise ValueError(f"Unknown weekly challenge {weekly_id!r} for account ending in {suffix}")
                     nests = cfg.accountTacetDiscordNest.get(suffix)
                     if isinstance(nests, list):
                         unknown_nests = set(nests).difference(Dungeon.TacetDiscordNest)

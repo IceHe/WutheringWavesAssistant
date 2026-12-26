@@ -540,6 +540,25 @@ class DailyAccountConfigTest(unittest.TestCase):
                 }}))
                 self.assertEqual(cfg.daily.tacet_discord_nests("1001"), expected)
 
+    def test_account_weekly_selection_and_global_fallback(self):
+        from src.service.daily_workflow import DailyWorkflow
+
+        override = I18nText.AnchorThatDefinesTheEra
+        default = I18nText.GateOfTheLostStar
+        ctx = NodeContext()
+        for enabled in (True, False):
+            ctx.runtime.cfg = RuntimeConfig(Config.from_dict({"Daily": {
+                "WeeklyChallenge": default, "WeeklyChallengeOpen": enabled,
+                "AccountWeeklyChallenge": {"917a": override, "8212": override},
+                "AccountWeeklyChallengeDisabledSuffixes": ["8212"],
+            }}).to_dict())
+            inherited = default if enabled else None
+            for suffix, expected in (("917A", override), ("8212", None), ("9892", inherited), (None, inherited)):
+                group = DailyWorkflow(ctx, account_suffix=suffix).local.weeklyChallengeFSM
+                self.assertEqual(group.is_active, bool(expected))
+                self.assertEqual([item.name for item in group.children if item.is_active],
+                                 [expected] if expected else [])
+
     def test_workflow_chooses_one_account_field_and_uses_global_fallback(self):
         from src.service.daily_workflow import DailyWorkflow
 
