@@ -27,6 +27,11 @@ def isolate_white_text_to_black(image):
     return cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
 
 
+def isolate_dim_text_to_black(image):
+    mask = cv2.inRange(image, (0, 0, 0), (120, 120, 120))
+    return cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
+
+
 def isolate_gua_strokes(image):
     gray = image.min(axis=2) if image.ndim == 3 else image
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))

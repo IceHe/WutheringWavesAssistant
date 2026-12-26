@@ -43,12 +43,12 @@ class LilyTest(unittest.TestCase):
             self.assertFalse(char.liberation_available())
 
     def test_rotation_reserves_concerto_for_liberation_and_tops_up_on_failure(self):
-        lily = Lily(SimpleNamespace(use_liberation=True, chars=[None, None]), 0)
         for available, result, expected in (
             (False, False, [call(1)]),
             (True, True, [call(0.8)]),
             (True, False, [call(0.8), call()]),
         ):
+            lily = Lily(SimpleNamespace(use_liberation=True, chars=[None, None]), 0)
             with self.subTest(available=available, result=result), patch.multiple(
                 lily, in_slumberland=Mock(return_value=False), click_echo=Mock(),
                 build_forte=Mock(), is_mouse_forte_full=Mock(return_value=True), perform_heavy=Mock(),
@@ -62,14 +62,15 @@ class LilyTest(unittest.TestCase):
                 lily.switch_next_char.assert_called_once()
 
     def test_slumberland_skips_attacks_and_hands_off(self):
-        lily = Lily(SimpleNamespace(chars=[None, None]), 0)
+        lily = Lily(SimpleNamespace(chars=[None, None], next_frame=Mock()), 0)
         lily.has_intro = True
         with patch.multiple(
-            lily, in_slumberland=Mock(return_value=True), continues_normal_attack=Mock(),
+            lily, in_slumberland=Mock(return_value=True), continues_normal_attack=Mock(), sleep=Mock(),
             click_echo=Mock(), click_liberation=Mock(), switch_next_char=Mock(),
         ):
             lily.do_perform()
             lily.continues_normal_attack.assert_not_called()
+            lily.task.next_frame.assert_called_once()
             lily.click_echo.assert_not_called()
             lily.click_liberation.assert_not_called()
             lily.switch_next_char.assert_called_once()
@@ -97,7 +98,7 @@ class LilyTest(unittest.TestCase):
         task = Mock()
         lily = Lily(task, 0)
         with patch.object(lily, "sleep") as sleep:
-            for steps, raises in (([False], False), ([True, False], False), ([True, StopError()], True)):
+            for steps, raises in (([False, False], False), ([True, False], False), ([True, StopError()], True)):
                 with self.subTest(steps=steps):
                     task.reset_mock()
                     task.wait_until.side_effect = steps

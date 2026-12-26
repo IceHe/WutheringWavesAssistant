@@ -12,6 +12,7 @@ import win32con
 from src.config.config import ControlsConfig
 from src.core.combat.okww.backend import OKWWCombatSystem
 from src.core.combat.okww.characters.Aemeath import Aemeath
+from src.core.combat.okww.characters.Anna import Anna
 from src.core.combat.okww.characters.BaseChar import BaseChar, Elements, SwitchPriority
 from src.core.combat.okww.post_message import PostMessageCombatInput
 from src.core.combat.okww.registry import char_dict
@@ -47,10 +48,34 @@ def locked_replay(*, party_visible=True):
 
 
 class RecognitionTest(unittest.TestCase):
+    def test_anna_hint_and_enhanced_skill_icons(self):
+        runtime = runtime_for(np.zeros((1080, 1920, 3), dtype=np.uint8))
+        runtime.hints = ("安娜",)
+        anna = runtime._identify_slot(0)
+        self.assertIsInstance(anna, Anna)
+        self.assertEqual((anna.is_sub_dps, anna.ring_index, anna.buff_time), (True, Elements.FIRE, 16))
+        for name, ready in (("anna_pyre", anna.pyre_ready), ("anna_eclipse", anna.eclipse_ready),
+                            ("anna_phantom", anna.in_phantom)):
+            runtime.frame.fill(0)
+            self.assertFalse(ready())
+            feature = runtime.get_feature_by_name(name)
+            feature.box.crop_frame(runtime.frame)[:] = feature.mat
+            self.assertTrue(ready())
+
+    def test_dim_cooldowns_spanning_two_slots_are_read_separately(self):
+        runtime = runtime_for(replay("all_cd_1080p"))
+        self.assertTrue(runtime.load_chars())
+        left = runtime.width_of_screen(0.84)
+        runtime.ocr = Mock(side_effect=[[], [SimpleNamespace(x=left, width=70, name="10.0 12.0")],
+                                        [SimpleNamespace(name="10.0")], [SimpleNamespace(name="12.0")]])
+        runtime.refresh_cd()
+        cds = runtime.cds[runtime.get_current_char().index]
+        self.assertEqual((cds["resonance"], cds["echo"], cds["liberation"]), (10, 12, 0))
+
     def test_all_builtin_characters_and_portraits(self):
         runtime = runtime_for(replay())
         classes = {info["cls"]: info for info in char_dict.values()}
-        self.assertEqual(len(classes), 58)
+        self.assertEqual(len(classes), 59)
         for label in char_dict:
             with self.subTest(label=label):
                 self.assertIn(label, template_index())
@@ -201,6 +226,26 @@ class PostMessageInputTest(unittest.TestCase):
 
 
 class RotationRecoveryTest(unittest.TestCase):
+    def test_unbuffed_supports_return_to_main_after_one_handoff(self):
+        runtime = runtime_for(replay())
+        runtime.hints = ("Aemeath", "Anna", "ShoreKeeper")
+        runtime.find_best_match_in_box = Mock(return_value=None)
+        main, sub, healer = runtime.chars = [runtime._identify_slot(i) for i in range(3)]
+        runtime.is_slot_alive = Mock(return_value=True)
+        self.assertIs(runtime._choose_switch_target(sub, False), healer)
+        runtime._record_switch_chain(sub, healer, False)
+        self.assertIs(runtime._choose_switch_target(healer, False), main)
+        runtime._record_switch_chain(healer, main, False)
+        self.assertIs(runtime._choose_switch_target(healer, False), sub)
+
+    def test_aemeath_with_only_a_healer_attacks_without_intro(self):
+        char = Aemeath(Mock(), 0)
+        char.task.chars = [char, SimpleNamespace(is_healer=True)]
+        char.perform_everything = Mock()
+        char.switch_next_char = Mock()
+        char.do_perform()
+        char.perform_everything.assert_called_once()
+
     def test_target_state_distinguishes_unlocked_from_unknown(self):
         frame = np.zeros_like(replay("all_cd_1080p"))
         vision = runtime_for(frame)

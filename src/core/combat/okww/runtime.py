@@ -69,10 +69,10 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         # The input adapter maps logical keys to WWA's configured game bindings.
         self.key_config = {"Resonance Key": "E", "Echo Key": "Q", "Liberation Key": "R", "Tool Key": "T"}
         self.char_config = {"Iuno C6": False, "Roccia C6": False, "Chisa DPS": False, "Suoming DPS": False}
-        self.con_full_size = {}
         self.reset_session()
 
     def reset_session(self):
+        self.support_chain_without_intro = 0
         self.chars = []
         self.frame = None
         self._team = None
