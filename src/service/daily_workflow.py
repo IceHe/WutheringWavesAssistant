@@ -38,6 +38,7 @@ class TaskLocal:
         self.account_suffix = account_suffix
         self.account_forgery_id: str | None = None
         self.account_forgery_claims = 0
+        self.forgery_double_only = False
         self.combat_system = None
         ### ------- Guidebook MaterialCollection ForgeryChallenge -------
         self.midnightReminiscenceFSM: LatchTaskFSM = LatchTaskFSM(name=I18nText.MidnightReminiscence, count=6)
@@ -981,7 +982,11 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         dungeon_name = ctx.tr(dungeon.id)
         cost = dungeon.waveplate or 40
         account_claim = local.account_forgery_id == dungeon.id
-        required_waveplate = cost * 3 if account_claim and local.account_forgery_claims == 0 else cost
+        required_waveplate = cost
+        if local.forgery_double_only:
+            required_waveplate = cost * 2
+        elif account_claim and local.account_forgery_claims == 0:
+            required_waveplate = cost * 3
         logger.info(f"{dungeon_name.raw}")
 
         def _fail():
@@ -1010,7 +1015,7 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 if account_claim:
                     logger.info("Account %s: weapon and skill materials require %d waveplates, found %d",
                                 local.account_suffix, required_waveplate, cur_waveplate)
-                if account_claim and local.account_forgery_claims:
+                if account_claim and local.account_forgery_claims and not local.forgery_double_only:
                     fsm.fail()
                 else:
                     fsm.complete()
@@ -1184,7 +1189,12 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.info("Challenge Complete")
 
                     # 寻找领取奖励交互点
-                    if not object_detection(ctx, search_reward=True, timeout=25):
+                    found_reward = object_detection(ctx, search_reward=True, timeout=25)
+                    if not found_reward and local.forgery_double_only:
+                        logger.warning("Account %s: retrying reward search after combat", local.account_suffix)
+                        ui.sleep(0.5)
+                        found_reward = object_detection(ctx, search_reward=True, timeout=25)
+                    if not found_reward:
                         ui.esc()
                         if ui.sleep(0.3).wait().until(
                                 lambda: ui.snapshot()
@@ -1209,7 +1219,7 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                                        local.account_suffix, required_waveplate)
                         fsm.fail()
                         return _fail()
-                    return _claim_account_forgery_reward(ctx, local, ui, fsm)
+                    return _claim_account_forgery_reward(ctx, local, ui, fsm, cur_waveplate - required_waveplate < required_waveplate)
                 if cur_waveplate < cost:
                     fsm.complete()
                     return True
@@ -1263,8 +1273,9 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     return False
 
 
-def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, fsm: LatchTaskFSM) -> bool:
-    claim = I18nText.ForgeryClaimX2 if local.account_forgery_claims == 0 else I18nText.ForgeryClaim
+def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, fsm: LatchTaskFSM, last_double: bool) -> bool:
+    double = local.forgery_double_only or local.account_forgery_claims == 0
+    claim = I18nText.ForgeryClaimX2 if double else I18nText.ForgeryClaim
     exit_text = ctx.tr(I18nText.ForgeryExit)
     restart_text = ctx.tr(I18nText.ForgeryRestart)
     replenish = ctx.tr(I18nText.ReplenishWaveplate)
@@ -1295,9 +1306,10 @@ def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, 
         return False
 
     local.account_forgery_claims += 1
-    logger.info("Account %s: confirmed forgery reward claim %d/2", local.account_suffix,
+    logger.info("Account %s: confirmed forgery reward claim %d", local.account_suffix,
                 local.account_forgery_claims)
-    if local.account_forgery_claims == 2:
+    finished = last_double if local.forgery_double_only else local.account_forgery_claims == 2
+    if finished:
         fsm.complete()
     # Reenter through the guidebook, as the existing forgery workflow does between clears.
     if not ui.click_text(exit_text, delay=0.3, times=2, interval=0.3):
@@ -3212,6 +3224,10 @@ class DailyWorkflow(AbstractWorkflow):
             forgery_id = self.local.account_forgery_id
             if forgery_id is None and not (tacet_enabled and tacet_override) and cfg.forgeryChallengeOpen:
                 forgery_id = cfg.forgeryChallengeId
+
+        if not tacet_enabled and forgery_id:
+            self.local.account_forgery_id = forgery_id
+            self.local.forgery_double_only = True
 
         # ------- Root -------
         self.local.rootFSM.set_enabled(True)

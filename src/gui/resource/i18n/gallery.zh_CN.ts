@@ -534,8 +534,8 @@
         <translation>为此账号刷武器及技能材料</translation>
     </message>
     <message>
-        <source>Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.</source>
-        <translation>优先刷该材料，先双倍领取，再单倍领取，共消耗 120 体力。</translation>
+        <source>With Tacet Field off, claim double for every 80 waveplates. With both enabled, claim double then single for 120 waveplates.</source>
+        <translation>关闭无音区时，每满 80 体力双倍领取一次。两项都开启时，先双倍再单倍，共消耗 120 体力。</translation>
     </message>
     <message>
         <source>Choose a valid weapon and skill materials challenge on row {row}.</source>

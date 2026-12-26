@@ -194,7 +194,7 @@ class DailyAccountRows(QWidget):
         row.forgery_icon.setToolTip(forgery_label)
         row.forgery.setAccessibleName(self.tr("Account weapon and skill materials"))
         forgery_help = self.tr(
-            "Prioritizes this challenge for the account. Claims double, then single, using 120 waveplates.")
+            "With Tacet Field off, claim double for every 80 waveplates. With both enabled, claim double then single for 120 waveplates.")
         row.forgery.currentTextChanged.connect(
             lambda text: row.forgery.setToolTip(f"{forgery_label}\n{text}\n{forgery_help}"))
         for checkbox, combo, checked, label in (

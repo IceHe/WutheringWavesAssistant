@@ -9,9 +9,10 @@ from src.service import daily_workflow
 
 
 class AccountForgeryRewardsTest(unittest.TestCase):
-    def run_forgery(self, guidebook_reads, reward_reads, *, outcome="claimed"):
+    def run_forgery(self, guidebook_reads, reward_reads, *, outcome="claimed", double_only=False):
         local = daily_workflow.TaskLocal("6663")
         local.account_forgery_id = I18nText.WingfallChasm
+        local.forgery_double_only = double_only
         dungeon = local.wingfallChasmFSM
         for challenge in local.forgeryChallengeFSM.children:
             challenge.set_enabled(challenge is dungeon)
@@ -69,6 +70,13 @@ class AccountForgeryRewardsTest(unittest.TestCase):
             for _ in range(3):
                 daily_workflow.doForgeryChallenge(ctx, local)
         return dungeon.status, claims, combat, ui, tr
+
+    def test_double_only_spends_full_batches_of_80(self):
+        for initial in (79, 80, 119, 120, 160, 240):
+            reads = list(range(initial, 79, -80))
+            status, claims, _, _, _ = self.run_forgery(reads or [initial], reads, double_only=True)
+            self.assertEqual(status, TaskStatus.COMPLETED)
+            self.assertEqual(claims, [0] * (initial // 80))
 
     def test_skips_below_120_without_fighting(self):
         status, claims, combat, _, _ = self.run_forgery([119], [])
