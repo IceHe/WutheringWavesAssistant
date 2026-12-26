@@ -2081,7 +2081,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # keyword = ctx.tr([I18nText.DefeatTheTdsInTheTacetField, I18nText.TacetField])
                 # 连战模式，第二次开始左侧没有文字提示，无法判断战斗是否打完，esc重新加载解决
                 keyword = ctx.tr([I18nText.DefeatTheTdsInTheTacetField])
-                if not ui.snapshot().search(keyword):
+                if not ui.wait(3, 0.5).until(lambda: ui.snapshot().search(keyword)):
                     if ui.esc().sleep(0.3).wait().until(
                             lambda: ui.snapshot()
                                     and _close_blitz_mode(ui)

@@ -2895,12 +2895,12 @@
 <context>
     <name>StoryExploreWidget</name>
     <message>
-        <source>Start automatically in combat</source>
-        <translation>進入戰鬥時自動開始</translation>
+        <source>Engage automatically</source>
+        <translation>自動進入戰鬥</translation>
     </message>
     <message>
-        <source>A hotkey or ESC stops auto combat until the next fight.</source>
-        <translation>按戰鬥快捷鍵或 Esc 停止本場自動戰鬥，下次進入戰鬥時恢復。</translation>
+        <source>Start on enemy detection or a Tacet Field combat objective. Press a combat hotkey or Esc to stop until the next fight.</source>
+        <translation>辨識到敵人或無音區清怪目標時自動開戰。按戰鬥快捷鍵或 Esc 停止本場自動戰鬥。</translation>
     </message>
     <message>
     </message>

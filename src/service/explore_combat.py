@@ -17,7 +17,7 @@ class CombatCues:
 
 
 class ExploreCombatDetector(Vision):
-    def _has_combat_hud(self, frame, world_hud):
+    def has_combat_hud(self, frame, world_hud):
         if frame is None or not frame.size:
             return False
         self.frame = frame[:, :, :3]
@@ -27,14 +27,14 @@ class ExploreCombatDetector(Vision):
         )
 
     def detects_combat(self, frame, *, world_hud):
-        if not self._has_combat_hud(frame, world_hud):
+        if not self.has_combat_hud(frame, world_hud):
             return False
         return (BaseResonator.is_boss_health_bar_exist(self.frame)
                 or self.has_target()
                 or self._has_enemy_health_bar())
 
     def okww_cues(self, frame, *, world_hud, fighting):
-        if not self._has_combat_hud(frame, world_hud):
+        if not self.has_combat_hud(frame, world_hud):
             if frame is not None and frame.size and self.has_locked_combat_hud():
                 return CombatCues(True, locked=True)
             return CombatCues(False)
@@ -114,10 +114,10 @@ class OKWWTargetRecovery:
             return now - self._started_at >= 3
         return now - self._started_at >= 30 or now - self._last_bar_at >= 1.2
 
-    def can_click(self, now):
+    def can_click(self, now, *, interval=0.5):
         if now < self._next_attempt:
             return False
-        self._next_attempt = now + 0.5
+        self._next_attempt = now + interval
         return True
 
     def delay_retry(self, now):

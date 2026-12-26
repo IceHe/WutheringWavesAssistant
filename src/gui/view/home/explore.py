@@ -61,9 +61,9 @@ class StoryExploreWidget(QWidget):
         self.mainLayout = QVBoxLayout(self)
 
         self.autoCombatCheckBox = CheckBox(self.tr("Auto Combat:"), self)
-        self.autoCombatOnEngageCheckBox = CheckBox(self.tr("Start automatically in combat"), self)
+        self.autoCombatOnEngageCheckBox = CheckBox(self.tr("Engage automatically"), self)
         self.autoCombatOnEngageCheckBox.setToolTip(
-            self.tr("A hotkey or ESC stops auto combat until the next fight."))
+            self.tr("Start on enemy detection or a Tacet Field combat objective. Press a combat hotkey or Esc to stop until the next fight."))
         self.autoCombatDescLabels = [
             # QLabel(self.tr(r'Hotkeys: Mouse [Side Button 1], [Side Button 2], Keyboard [5 (above R)], or [`~]. Choose any one of the four options; you do not need to press them all.'), self, wordWrap=True),
             QLabel(self.tr(r'Usage: Start the script and return to the game. Press one of the hotkeys above to start auto combat. Press the hotkey again or ESC to stop.'), self, wordWrap=True),

@@ -16,8 +16,8 @@ from src.config.config import CombatBackend
 from src.core.color import ColorRule, Color, RuleMode
 from src.core.combat.backend import combat_backend, create_combat_system
 from src.core.combat.okww.post_message import PostMessageCombatInput
-from src.core.exceptions import StopError
-from src.core.geometry import AnchorBBox, Align, AnchorPoint, Scaler
+from src.core.exceptions import OcrInferenceError, StopError
+from src.core.geometry import BBox, AnchorBBox, Align, AnchorPoint, Scaler
 from src.core.i18n import I18nText
 from src.core.pages import UIOp
 from src.core.resonator import TeamMember
@@ -355,6 +355,8 @@ class ExploreWorkflow(AbstractWorkflow):
         self._encounter = Encounter()
         self._combat_detector = ExploreCombatDetector()
         self._combat_limiter = RateLimiter(4)
+        self._next_field_check = 0.0
+        self._field_active = False
         self._okww_recheck_until = 0.0
         self._target_recovery = OKWWTargetRecovery()
         self._target_input = None
@@ -964,8 +966,30 @@ class ExploreWorkflow(AbstractWorkflow):
     # def _on_click_ctrl_c(self):
     #     return self._on_click_hotkey("Ctrl+C")
 
+    def _tacet_field_active(self, img, now):
+        # The challenge objective appears before passive enemies expose a health bar.
+        if now < self._next_field_check:
+            return self._field_active
+        self._next_field_check = now + 1
+        height, width = img.shape[:2]
+        roi = BBox(0, 0, width // 2, round(height * 0.75))
+        try:
+            text = self.ctx.ocr_service.query(img, roi=roi)
+        except OcrInferenceError:
+            self._field_active = False
+            return False
+        active = bool(text.search(self.ctx.tr(I18nText.DefeatTheTdsInTheTacetField)))
+        if active and not self._field_active:
+            self._next_field_check = now  # Confirm on the next frame before starting.
+            logger.info("Explore combat: Tacet Field objective detected")
+        self._field_active = active
+        return active
+
     def _poll_combat(self, img):
-        signal = self._combat_detector.detects_combat(img, world_hud=self.ui.is_on_homepage(img))
+        world_hud = self.ui.is_on_homepage(img)
+        signal = self._combat_detector.detects_combat(img, world_hud=world_hud)
+        if not signal and self._combat_detector.has_combat_hud(img, world_hud):
+            signal = self._tacet_field_active(img, time.monotonic())
         with self.combat_lock:
             self._encounter.observe(signal, time.monotonic())
             if self.combat_system is not None:
@@ -995,20 +1019,25 @@ class ExploreWorkflow(AbstractWorkflow):
             rechecking = now < self._okww_recheck_until
             cues = self._combat_detector.okww_cues(img, world_hud=self.ui.is_on_homepage(img),
                                                   fighting=fighting or rechecking)
-            self._encounter.observe(cues.locked or cues.enemy_bar, now)
+            field = cues.hud_visible and not cues.locked and self._tacet_field_active(img, now)
+            self._encounter.observe(cues.locked or cues.enemy_bar or field, now)
             can_start = combat is None and self._encounter.active and not self._encounter.handled
+            if can_start and (cues.locked or field):
+                self._start_combat(img, automatic=True, preserve_target_lock=True)
+                fighting = self.combat_system is not None
+                self._encounter.handled = fighting
             if cues.locked:
                 recovery.reset()
-                if can_start:
-                    self._start_combat(img, automatic=True, preserve_target_lock=True)
-                    self._encounter.handled = self.combat_system is not None
                 return
 
             if not fighting and not can_start:
                 recovery.reset()
                 return
-            if recovery.expired(now, enemy_bar=cues.enemy_bar, fighting=fighting):
-                logger.info("Explore combat: target lock not recovered")
+            if field and not fighting:
+                return
+            if not field and recovery.expired(now, enemy_bar=cues.enemy_bar, fighting=fighting):
+                logger.info("Explore combat: target lock not recovered (%s, enemy_bar=%s)",
+                            "retarget" if fighting else "before start", cues.enemy_bar)
                 if fighting:
                     self._recheck_after_okww_combat()
                 else:
@@ -1016,7 +1045,7 @@ class ExploreWorkflow(AbstractWorkflow):
                     recovery.delay_retry(now)
                 return
             if (cues.hud_visible and (fighting or cues.enemy_bar) and self.ui.is_set()
-                    and self._is_foreground_window() and recovery.can_click(now)):
+                    and self._is_foreground_window() and recovery.can_click(now, interval=3 if field else 0.5)):
                 if self._target_input is None:
                     self._target_input = PostMessageCombatInput(self.ctx.window_service)
                 self._target_input.click("middle", 0.02, self.ui.sleep)

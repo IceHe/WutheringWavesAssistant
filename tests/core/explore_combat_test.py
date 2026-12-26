@@ -6,6 +6,9 @@ import numpy as np
 
 from src.config.config import Config, ExploreConfig
 from src.core.combat.combat_system import CombatSystem
+from src.core.geometry import TextBox
+from src.core.i18n import I18nText, I18nTr, Language
+from src.core.pages import OcrResult
 from src.core.runtime import ExploreRuntimeConfig
 from src.core.workflow import TaskSpec
 from src.service.explore_combat import (
@@ -90,10 +93,11 @@ class ExploreCombatDetectionTest(unittest.TestCase):
 
 class ExploreCombatWorkflowTest(unittest.TestCase):
     def setUp(self):
+        self.frame = np.zeros((900, 1600, 3), dtype=np.uint8)
         self.cfg = ExploreRuntimeConfig(ExploreConfig(autoCombat=True, autoCombatOnEngage=True))
         ctx = SimpleNamespace(
             spec=TaskSpec(),
-            tr=Mock(return_value=None), control_service=Mock(), img_service=Mock(),
+            tr=I18nTr(Language.ZH), control_service=Mock(), img_service=Mock(),
             window_service=Mock(is_foreground_window=Mock(return_value=True)),
             runtime=SimpleNamespace(stop_event=Mock(), cfg=SimpleNamespace(explore=self.cfg)),
         )
@@ -101,6 +105,8 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
               patch.object(ExploreWorkflow, "_ExploreWorkflow__async_init")):
             self.workflow = ExploreWorkflow(ctx)
         self.addCleanup(self.workflow.executor.shutdown)
+        self.workflow.ctx.ocr_service = Mock()
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([])
         self.detector = Mock()
         self.workflow._combat_detector = self.detector
         self.backend = Mock()
@@ -118,12 +124,55 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
     def poll(self, signal, at):
         self.detector.detects_combat.return_value = signal
         with patch("src.service.explore_workflow.time.monotonic", return_value=at):
-            self.workflow._poll_combat(Mock())
+            self.workflow._poll_combat(self.frame)
 
     def poll_okww(self, cues, at):
         self.detector.okww_cues.return_value = cues
         with patch("src.service.explore_workflow.time.monotonic", return_value=at):
-            self.workflow._poll_okww_combat(Mock())
+            self.workflow._poll_okww_combat(self.frame)
+
+    def show_field_objective(self):
+        text = self.workflow.ctx.tr(I18nText.DefeatTheTdsInTheTacetField).raw
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([TextBox(50, 200, 400, 230, text, 1)])
+
+    def test_okww_field_starts_without_enemy_hud_and_respects_escape(self):
+        self.show_field_objective()
+        idle = CombatCues(True)
+        self.poll_okww(idle, 10)
+        self.backend.start.assert_not_called()
+        self.poll_okww(idle, 10.3)
+        self.backend.start.assert_called_once_with(600, reset_camera=False)
+        self.target_input.click.assert_called_once()
+        self.poll_okww(idle, 11.5)
+        self.target_input.click.assert_called_once()
+        self.poll_okww(idle, 14)
+        self.backend.stop.assert_not_called()
+        with patch("src.service.explore_workflow.time.monotonic", return_value=14.1):
+            self.workflow._on_press(None, True)
+        self.poll_okww(idle, 14.5)
+        self.poll_okww(idle, 15.5)
+        self.backend.start.assert_called_once()
+        self.backend.stop.assert_called_once_with(join=True)
+
+    def test_field_requires_visible_hud_and_two_positive_frames(self):
+        self.show_field_objective()
+        self.poll_okww(CombatCues(False), 10)
+        self.workflow.ctx.ocr_service.query.assert_not_called()
+        self.poll_okww(CombatCues(True), 11)
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([])
+        self.poll_okww(CombatCues(True), 11.3)
+        self.backend.start.assert_not_called()
+        self.target_input.click.assert_not_called()
+
+    def test_native_field_starts_without_bar_and_stops_when_objective_clears(self):
+        self.show_field_objective()
+        self.poll(False, 10)
+        self.poll(False, 10.3)
+        self.backend.start.assert_called_once()
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([])
+        self.poll(False, 11.5)
+        self.poll(False, 14)
+        self.backend.stop.assert_called_once_with(join=True)
 
     def test_okww_combat_waits_for_lock_and_does_not_reset_the_camera_again(self):
         bar = CombatCues(True, enemy_bar=True)
