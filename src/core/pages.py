@@ -834,6 +834,7 @@ class GlobalPage:
     PatchingCompletePleaseRestartTheGame = "PatchingCompletePleaseRestartTheGame"
     DevicesDriverIsOutdated = "DevicesDriverIsOutdated"
     RequestTimedOut = "RequestTimedOut"
+    UpdateFetchFailed = "UpdateFetchFailed"
     ClaimStarpathGift = "ClaimStarpathGift"
     BreachTimeRemaining = "BreachTimeRemaining"
 
@@ -857,6 +858,7 @@ class GlobalPage:
             self.Terminal: self.isTerminal
         }
         self.register = {
+            self.UpdateFetchFailed: self.isUpdateFetchFailed,
             # self.Terminal: self.isTerminal,
             self.LuniteSubscriptionReward: self.isLuniteSubscriptionReward,
             self.ChallengeComplete: self.isChallengeComplete,
@@ -1177,6 +1179,23 @@ class GlobalPage:
                 lambda: ui.click_bbox(res, pk=PointKind.RANDOM, delay=0.3).sleep(2)
             )
         return None
+
+    def isUpdateFetchFailed(self, *, ui: UIOp, frame=None, ocr=None, **kwargs):
+        query = ocr if ocr is not None else ui
+        if not query.search(r"拉取更新[数數][据據]失[败敗]"):
+            return None
+        height, width = (frame if frame is not None else ui.img).shape[:2]
+        right = BBox(width // 2, height // 2, round(width * 0.8), round(height * 0.75))
+        buttons = query.search(r"^\s*重\s*[试試]\s*$", right) or []
+
+        def retry():
+            if len(buttons) == 1:
+                logger.info("Retrying game update data request")
+                ui.click_bbox(buttons[0], delay=0.2).sleep(2)
+            else:
+                ui.sleep(0.5)
+
+        return self.ActionStr(self.UpdateFetchFailed, retry)
 
     def isRequestTimedOut(self, *, ui: UIOp, **kwargs):
         if (ui.search(self.ctx.tr(I18nText.RequestTimedOut))

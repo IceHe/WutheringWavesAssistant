@@ -155,6 +155,30 @@ class ReturnToLoginTest(unittest.TestCase):
         self.logout_confirm = TextBox(1001, 553, 1099, 577, "确认登出", 1)
         self.logout_dialog = OcrResult([self.logout_prompt, self.logout_confirm])
 
+    def test_retry_update_then_reopen_missing_login_panel(self):
+        retry = TextBox(1021, 546, 1082, 584, "重试", 1)
+        failed = OcrResult([TextBox(574, 422, 1012, 445, "拉取更新数据失败，请重试或者直接全量下载", 1),
+                            TextBox(490, 553, 586, 576, "全量下载", 1), retry])
+        title = OcrResult([TextBox(1495, 162, 1531, 184, "退出", 1),
+                           TextBox(1496, 377, 1532, 399, "设置", 1),
+                           TextBox(1502, 876, 1596, 894, "登录状态：0", 1)])
+        self.ctx.ocr_service.query.side_effect = [failed, failed, title, title, title]
+        self.switcher._read_panel.side_effect = [None] * 5 + [self.panel]
+        self.ui.wait.return_value.until.side_effect = lambda read: next(filter(bool, (read() for _ in range(6))))
+        with patch("src.service.saved_accounts.time.monotonic", side_effect=[10, 11, 12, 16, 17]):
+            self.assertIs(self.switcher._open_panel(), self.panel)
+        self.assertEqual(self.ui.click_bbox.call_args_list, [call(retry, delay=0.2)] * 2)
+        self.assertEqual(self.ui.click_point.call_args_list, [call((1513, 280))] * 2)
+        self.ui.esc.assert_not_called()
+
+    def test_update_without_readable_retry_never_selects_full_download(self):
+        self.ctx.ocr_service.query.return_value = OcrResult([
+            TextBox(574, 422, 1012, 445, "拉取更新数据失败，请重试或者直接全量下载", 1),
+            TextBox(490, 553, 586, 576, "全量下载", 1)])
+        self.assertFalse(self.switcher._enter_world())
+        self.ui.click_bbox.assert_not_called()
+        self.ui.is_on_homepage.assert_not_called()
+
     def test_terminal_clicks_power_then_return_to_login(self):
         terminal = OcrResult([TextBox(20, 50, 120, 78, self.ctx.tr(key).raw, 1) for key in (
             I18nText.Events, I18nText.SOL3Phase, I18nText.UnionLevel, I18nText.UnionEXP,

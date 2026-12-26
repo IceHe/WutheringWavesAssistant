@@ -73,6 +73,21 @@ def _switch_account_icon():
     return img_util.read_img(Resource.Template / "switch_account_1920x1080_1796_533.png", alpha=False)
 
 
+def _sidebar_login_point(frame, ocr):
+    # The small login label can disappear in OCR between Exit and Settings.
+    height, width = frame.shape[:2]
+    if not ocr.search(r"登[录錄入]状[态態]\s*[:：]?\s*0\s*$",
+                      BBox(int(width * 0.8), int(height * 0.9), width, height)):
+        return None
+    top = ocr.search(r"^退出$", BBox(int(width * 0.85), 0, width, int(height * 0.25)))
+    bottom = ocr.search(r"^[设設]置$", BBox(int(width * 0.85), int(height * 0.35), width, int(height * 0.5)))
+    if top and bottom and len(top) == len(bottom) == 1:
+        x, y = top[0].center
+        bx, by = bottom[0].center
+        return (x + bx) // 2, (y + by) // 2
+    return None
+
+
 def _switch_account_point(frame):
     height, width = frame.shape[:2]
     x1, y1 = int(width * 0.84), int(height * 0.36)
@@ -195,7 +210,10 @@ class SavedAccountSwitcher:
         def terminal_or_title():
             frame = self.ui.grap()
             ocr = self.ctx.ocr_service.query(frame)
-            if self._handle_disconnect_dialog(frame, ocr):
+            dialog = self._handle_disconnect_dialog(frame, ocr)
+            if dialog == GlobalPage.UpdateFetchFailed:
+                return "title", None
+            if dialog:
                 return None
             if self._handle_logout_dialog(frame, ocr):
                 return "title", None
@@ -205,7 +223,7 @@ class SavedAccountSwitcher:
                 return None
             if self.pages.isTerminal(ui=ocr):
                 return "terminal", frame
-            if self._is_title(ocr):
+            if self._is_title(ocr) or _sidebar_login_point(frame, ocr):
                 return "title", frame
             if panel := self._read_panel(frame):
                 return "panel", panel
@@ -239,22 +257,25 @@ class SavedAccountSwitcher:
             self.ui.click_bbox(target)
             logger.info("Clicked Return to Login in the game exit dialog")
 
-        title_clicked = False
+        next_title_click = 0.0
 
         def open_saved_accounts():
-            nonlocal title_clicked
+            nonlocal next_title_click
             if panel := self._read_panel():
                 return panel
             frame = self.ui.grap()
             ocr = self.ctx.ocr_service.query(frame)
             if self._handle_disconnect_dialog(frame, ocr) or self._handle_logout_dialog(frame, ocr):
-                title_clicked = False
-            elif not title_clicked and self._is_title(ocr):
-                buttons = ocr.search(self.ctx.tr(I18nText.Login)) or ocr.search(self.ctx.tr(I18nText.Account))
-                point = buttons[0].center if buttons else _switch_account_point(frame)
+                next_title_click = 0.0
+            elif time.monotonic() >= next_title_click:
+                point = _sidebar_login_point(frame, ocr)
+                if point is None and self._is_title(ocr):
+                    buttons = ocr.search(self.ctx.tr(I18nText.Login)) or ocr.search(self.ctx.tr(I18nText.Account))
+                    point = buttons[0].center if buttons else _switch_account_point(frame)
                 if point is not None:
+                    self.ui.activate()
                     self.ui.click_point(point).sleep(1)
-                    title_clicked = True
+                    next_title_click = time.monotonic() + 4
             return None
 
         if panel := self.ui.sleep(1).wait(45, 0.75).until(open_saved_accounts):
@@ -381,12 +402,14 @@ class SavedAccountSwitcher:
             ocr = self.ctx.ocr_service.query(frame)
             if self._handle_disconnect_dialog(frame, ocr) or self._handle_logout_dialog(frame, ocr):
                 return False
-            return self._is_title(ocr) or self._read_panel(frame) is not None
+            return self._is_title(ocr) or _sidebar_login_point(frame, ocr) or self._read_panel(frame) is not None
 
         if not self.ui.wait(30, 0.75).until(login_ready):
             raise RuntimeError("Could not return to login after the account was logged in elsewhere")
 
     def _handle_disconnect_dialog(self, frame, ocr):
+        if self.pages.action(ui=self.ui, key=GlobalPage.UpdateFetchFailed, frame=frame, ocr=ocr):
+            return GlobalPage.UpdateFetchFailed
         height, width = frame.shape[:2]
         dialog = BBox(round(width * 0.20), round(height * 0.25), round(width * 0.80), height // 2)
         messages = self.ctx.tr([I18nText.InternetDisconnecting, I18nText.RequestTimedOut])
@@ -397,4 +420,4 @@ class SavedAccountSwitcher:
         if confirm and len(confirm) == 1:
             self.ui.click_bbox(confirm[0], delay=0.2).sleep(0.8)
             logger.info("Confirmed connection dialog while switching saved accounts")
-        return True
+        return GlobalPage.InternetDisconnecting
