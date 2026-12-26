@@ -28,7 +28,10 @@ class Aemeath(BaseChar):
         self.lib2_cast_this_turn = False
         self.must_cast_lib2_this_turn = self.has_all_buff() and self.has_intro
         if not self.must_cast_lib2_this_turn and self.waits_for_intro():
-            while self.has_long_action():
+            # Keep dealing damage when the supports cannot build a buffed intro.
+            self.wait_switch_cd()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and self.has_long_action():
                 if self.handle_heavy():
                     self.sleep(0.3)
             return self.switch_next_char()

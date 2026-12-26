@@ -11,6 +11,7 @@ import win32con
 
 from src.config.config import ControlsConfig
 from src.core.combat.okww.backend import OKWWCombatSystem
+from src.core.combat.okww.characters.Aemeath import Aemeath
 from src.core.combat.okww.characters.BaseChar import BaseChar, Elements, SwitchPriority
 from src.core.combat.okww.post_message import PostMessageCombatInput
 from src.core.combat.okww.registry import char_dict
@@ -199,6 +200,57 @@ class PostMessageInputTest(unittest.TestCase):
         self.post.assert_called_with(42, win32con.WM_LBUTTONUP, 0, pos)
 
 
+class RotationRecoveryTest(unittest.TestCase):
+    def test_target_state_distinguishes_unlocked_from_unknown(self):
+        frame = np.zeros_like(replay("all_cd_1080p"))
+        vision = runtime_for(frame)
+        self.assertIsNone(vision.target_state())
+        unlocked = vision.get_feature_by_name(vision.get_target_names()[1])
+        unlocked.box.crop_frame(frame)[:] = unlocked.mat
+        self.assertIs(vision.target_state(), False)
+        self.assertIs(runtime_for(locked_replay()).target_state(), True)
+
+    def test_aemeath_attacks_before_leaving_without_intro(self):
+        task = Mock()
+        char = Aemeath(task, 0)
+        task.chars = [char, SimpleNamespace(is_sub_dps=True), SimpleNamespace(is_sub_dps=False)]
+        task.time_elapsed_accounting_for_freeze.return_value = 0.05
+        char.has_long_action = Mock(return_value=False)
+        char.continues_normal_attack = task.attack
+        char.switch_next_char = task.switch
+        char.perform()
+        task.assert_has_calls([call.attack(0.95), call.switch()])
+
+    def test_stuck_liberation_returns_to_rotation(self):
+        task = Mock(in_liberation=False, use_liberation=True)
+        task.in_team.return_value = (True, 0, 3)
+        task.wait_until.return_value = False
+        char = BaseChar(task, 0)
+        char.liberation_available = Mock(return_value=True)
+        char.send_liberation_key = Mock()
+        with patch("src.core.combat.okww.characters.BaseChar.time") as clock:
+            clock.time.side_effect = [10, 10.1, 10.2, 11.4, 11.6]
+            self.assertFalse(char.click_liberation())
+        self.assertEqual(char.send_liberation_key.call_count, 2)
+        task.raise_not_in_combat.assert_not_called()
+        self.assertFalse(task.in_liberation)
+
+    def test_relock_requires_two_explicit_misses_and_respects_cooldown(self):
+        backend = OKWWCombatSystem(Mock(), Mock(), SimpleNamespace(window=42), None, None)
+        backend.check_boss_hp = False
+        backend._checkpoint = Mock()
+        runtime = backend._runtime = Mock(combat_check_suspended=False)
+        runtime.has_target.return_value = True
+        runtime.target_state.side_effect = [False, None, False, True, False, False, False, False]
+        turns = []
+        runtime.click.side_effect = lambda **kwargs: turns.append(runtime.next_frame.call_count)
+        runtime.get_current_char.return_value.perform.side_effect = [None] * 8 + [StopError()]
+        with self.assertRaises(StopError):
+            backend._run_rotation((), True)
+        self.assertEqual(turns, [7])
+        runtime.click.assert_called_once_with(key="middle")
+
+
 class CombatLifecycleTest(unittest.TestCase):
     @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
     def test_extension_timeout_and_cancel_release_inputs(self, post):
@@ -253,6 +305,13 @@ class CombatLifecycleTest(unittest.TestCase):
 
     @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
     def test_open_world_attacks_only_with_lock_and_skill_hud_until_party_returns(self, post):
+        self._check_missing_party(post, open_world=True)
+
+    @patch("src.core.combat.okww.post_message.win32gui.PostMessage")
+    def test_multi_wave_attacks_only_with_lock_and_skill_hud_until_party_returns(self, post):
+        self._check_missing_party(post, open_world=False)
+
+    def _check_missing_party(self, post, open_world):
         party_missing = locked_replay(party_visible=False)
         vision = runtime_for(party_missing)
         target = vision.get_feature_by_name(vision.get_target_names()[0])
@@ -262,7 +321,8 @@ class CombatLifecycleTest(unittest.TestCase):
         target.box.crop_frame(unlocked)[:] = 0
         images = Mock(screenshot=Mock(side_effect=[lock_only, party_missing, unlocked, locked_replay()]))
         window = SimpleNamespace(window=42, is_foreground_window=lambda: True)
-        backend = OKWWCombatSystem(Mock(), images, window, None, None, open_world=True)
+        backend = OKWWCombatSystem(Mock(), images, window, None, None, open_world=open_world)
+        backend.check_boss_hp = False
         backend.set_resonators(("Iuno", "Rover", "Shorekeeper"))
 
         attacked_at = []

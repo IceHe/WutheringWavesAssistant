@@ -162,13 +162,17 @@ class OKWWCombatSystem:
         runtime.reset_session()
         runtime.hints = hints
         armed = False
+        next_relock = 0.0
+        unlocked = False
         using_basic_attacks = False
         while True:
             runtime.auto_pickup = self.auto_pickup
             runtime.check_boss_hp = self.check_boss_hp
             runtime.next_frame()
+            allow_fallback = self._open_world or not self.check_boss_hp
             if not runtime.load_chars():
-                if self._open_world and not self.combat_check_suspended and runtime.has_locked_combat_hud():
+                unlocked = False
+                if allow_fallback and not self.combat_check_suspended and runtime.has_locked_combat_hud():
                     if not using_basic_attacks:
                         logger.info("OKWW using basic attacks while reading the party HUD")
                         using_basic_attacks = True
@@ -181,13 +185,24 @@ class OKWWCombatSystem:
             runtime.check_combat(fresh=False)
             if not armed:
                 self._checkpoint()
-                if reset_camera and (not self._open_world or not runtime.has_target()):
+                if reset_camera and not runtime.has_target():
                     runtime.click(key="middle")
+                    next_relock = time.monotonic() + 3
                 armed = True
+            elif reset_camera and not self._open_world and not self.check_boss_hp:
+                # Multi-wave tasks extend the same worker. Only toggle lock
+                # after two explicit unlocked readings between character turns.
+                missing = not self.combat_check_suspended and runtime.target_state() is False
+                if missing and unlocked and time.monotonic() >= next_relock:
+                    logger.info("OKWW retrying target lock between turns")
+                    runtime.click(key="middle")
+                    next_relock = time.monotonic() + 3
+                    missing = False
+                unlocked = missing
             try:
                 runtime.get_current_char().perform()
             except CombatPartyHudUnavailable:
-                if not self._open_world or not runtime.has_locked_combat_hud():
+                if not allow_fallback or not runtime.has_locked_combat_hud():
                     raise
                 # Unwind the character action and recheck a fresh frame before sending any input.
                 continue

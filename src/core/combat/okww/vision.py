@@ -107,13 +107,17 @@ class Vision:
         return "has_target" + suffix, "no_target" + suffix
 
     def has_target(self):
+        return self.target_state() is True
+
+    def target_state(self) -> bool | None:
+        """Distinguish an explicit unlocked icon from an unreadable HUD."""
         target, no_target = self.get_target_names()
         regions = (self.get_box_by_name(target).scale(1.2), "box_target_enemy_long",
                    "target_box_long2", "target_box_short")
         for region in regions:
             if match := self.find_best_match_in_box(region, (target, no_target), threshold=0.6):
                 return match.name == target
-        return False
+        return None
 
     def has_locked_combat_hud(self):
         # Use the skill row when the party markers and the top-row icons are hidden.
