@@ -48,6 +48,22 @@ def locked_replay(*, party_visible=True):
     return frame
 
 
+class CycleFrameTest(unittest.TestCase):
+    def test_short_cycle_refreshes_stale_frame_and_reuses_recent_capture(self):
+        runtime = runtime_for(np.zeros((10, 10, 3), dtype=np.uint8))
+        runtime.images = Mock()
+        runtime.images.screenshot.return_value = np.ones_like(runtime.frame)
+        char = BaseChar(runtime, 0)
+        with patch("time.monotonic", return_value=10.0) as clock:
+            runtime.next_frame()
+            clock.return_value = 10.01
+            char.cycle_start()
+            runtime.images.screenshot.assert_called_once()
+            clock.return_value = 10.1
+            char.cycle_start()
+            self.assertEqual(runtime.images.screenshot.call_count, 2)
+
+
 class RecognitionTest(unittest.TestCase):
     def test_anna_hint_and_enhanced_skill_icons(self):
         runtime = runtime_for(np.zeros((1080, 1920, 3), dtype=np.uint8))
@@ -167,7 +183,8 @@ class ChisaTest(unittest.TestCase):
         char.do_support_perform()
         char.click_liberation.assert_called_once()
         task.send_key.assert_called_once()
-        task.next_frame.assert_called_once()
+        self.assertEqual(task.next_frame.call_args_list, [
+            call(reuse_recent=True), call(), call(reuse_recent=True)])
         self.assertEqual(task.click.call_count, 2)
         char.switch_next_char.assert_called_once()
 

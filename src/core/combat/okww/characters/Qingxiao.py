@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 class Qingxiao(BaseChar):
     HEAVY_THRESHOLD = 0.7
     HEAVY_TIMEOUT = 2
-    H2_HUD_TIMEOUT = 2.5
+    H2_FOLLOW_WINDOW = 0.65
+    HEAVY_HUD_TIMEOUT = 2.5
     # 图标连续"暗"满该时长才确认释放(去抖)
     HEAVY_CONFIRM = 0.25
 
@@ -22,13 +23,12 @@ class Qingxiao(BaseChar):
             self.perform_rotation()
         else:
             self.task.next_frame()
-            if not self.try_heavy("entry", h2_only=True):
+            heavy, _ = self.try_heavy("entry")
+            if not heavy:
                 cast = self.cast_enhanced_resonance()
                 # Allow the skill icon to settle after the swap or enhanced E.
-                self.task.wait_until(
-                    lambda: self.task.find_one(Labels.qingxiao_h2, threshold=self.HEAVY_THRESHOLD),
-                    time_out=0.25)
-                self.try_heavy("after-E" if cast else "before-switch", h2_only=True)
+                self.task.wait_until(self.heavy_available, time_out=0.25)
+                self.try_heavy("after-E" if cast else "before-switch")
         if self.task.in_team()[:2] == (True, self.index):
             self.switch_next_char()
         else:
@@ -38,16 +38,16 @@ class Qingxiao(BaseChar):
         start = time.time()
         while self.time_elapsed_accounting_for_freeze(start) < 18:
             self.cycle_start()
-            heavy = self.try_heavy("rotation")
-            if heavy == Labels.qingxiao_h2:
+            heavy, confirmed = self.try_heavy("rotation")
+            if heavy == Labels.qingxiao_h2 or (heavy and not confirmed):
                 return
             if not heavy and not self.cast_enhanced_resonance():
                 self.click()
             self.cycle_sleep()
         self.task.next_frame()
-        self.try_heavy("rotation-timeout", h2_only=True)
+        self.try_heavy("rotation-timeout")
 
-    def try_heavy(self, phase, *, h2_only=False):
+    def try_heavy(self, phase):
         # Both templates cover the same button. Prefer the enhanced action on overlap.
         first = self.task.find_one(Labels.qingxiao_h1, threshold=-1)
         second = self.task.find_one(Labels.qingxiao_h2, threshold=-1)
@@ -56,48 +56,64 @@ class Qingxiao(BaseChar):
         action = None
         if h2 >= self.HEAVY_THRESHOLD:
             action = Labels.qingxiao_h2
-        elif not h2_only and h1 >= self.HEAVY_THRESHOLD:
+        elif h1 >= self.HEAVY_THRESHOLD:
             action = Labels.qingxiao_h1
         if phase != "rotation" or action:
             logger.info("Qingxiao phase=%s h1=%.3f h2=%.3f threshold=%.2f action=%s",
                         phase, h1, h2, self.HEAVY_THRESHOLD, action)
         if not action:
-            return None
+            return None, False
+        confirmed = self.execute_heavy(action)
+        if action == Labels.qingxiao_h1 and self.task.in_team()[:2] == (True, self.index):
+            def h2_ready():
+                return (self.task.in_team()[:2] == (True, self.index)
+                        and self.task.find_one(Labels.qingxiao_h2, threshold=self.HEAVY_THRESHOLD))
+
+            follow = h2_ready() or self.task.wait_until(h2_ready, time_out=self.H2_FOLLOW_WINDOW)
+            if follow:
+                logger.info("Qingxiao phase=after-H1 h2=%.3f", follow.confidence)
+                return Labels.qingxiao_h2, self.execute_heavy(Labels.qingxiao_h2)
+        return action, confirmed
+
+    def execute_heavy(self, action):
         is_h2 = action == Labels.qingxiao_h2
         previous = self.task.skip_combat_check
         try:
-            # The H2 animation can hide the party longer than the normal HUD grace period.
-            if is_h2:
-                self.task.skip_combat_check = True
+            # Both heavy animations can hide the party until after mouse-up.
+            self.task.skip_combat_check = True
             confirmed = self.handle_heavy(is_h2)
             logger.info("Qingxiao heavy=%s confirmed=%s", action, confirmed)
-            if is_h2 and not confirmed:
-                confirmed = self.recheck_released_h2()
+            if not confirmed:
+                confirmed = self.recheck_released_heavy(action)
         finally:
             self.task.skip_combat_check = previous
         if confirmed:
             self.f_break()
             if is_h2:
                 self.follow_up_liberation()
-        return action
+        return confirmed
 
-    def recheck_released_h2(self):
+    def recheck_released_heavy(self, action):
+        stage = "H2" if action == Labels.qingxiao_h2 else "H1"
         # The hit can land on mouse-up. Only trust the skill icon on a stable party HUD.
         start = time.monotonic()
-        restored = self.task.wait_until(lambda: self.task.in_team()[0], time_out=self.H2_HUD_TIMEOUT,
+        restored = self.task.wait_until(lambda: self.task.in_team()[0], time_out=self.HEAVY_HUD_TIMEOUT,
                                         settle_time=self.HEAVY_CONFIRM)
-        _, slot, _ = self.task.in_team()
-        if not restored or slot != self.index:
-            logger.info("Qingxiao H2 timeout HUD restored=%s slot=%s elapsed=%.2f skip R",
+        visible, slot, _ = self.task.in_team()
+        if not restored or not visible or slot != self.index:
+            logger.info("Qingxiao %s timeout HUD restored=%s slot=%s elapsed=%.2f", stage,
                         bool(restored), slot, time.monotonic() - start)
             return False
-        match = self.task.find_one(Labels.qingxiao_h2, threshold=-1)
+        if action == Labels.qingxiao_h1 and self.task.find_one(Labels.qingxiao_h2, threshold=self.HEAVY_THRESHOLD):
+            logger.info("Qingxiao H1 post-release H2 ready")
+            return True
+        match = self.task.find_one(action, threshold=-1)
         if match is None:
-            logger.info("Qingxiao H2 post-release score unavailable, skip R")
+            logger.info("Qingxiao %s post-release score unavailable", stage)
             return False
         score = match.confidence
-        logger.info("Qingxiao H2 post-release elapsed=%.2f h2=%.3f consumed=%s",
-                    time.monotonic() - start, score, score < self.HEAVY_THRESHOLD)
+        logger.info("Qingxiao %s post-release elapsed=%.2f %s=%.3f consumed=%s", stage,
+                    time.monotonic() - start, stage.lower(), score, score < self.HEAVY_THRESHOLD)
         return score < self.HEAVY_THRESHOLD
 
     def follow_up_liberation(self):
@@ -132,16 +148,23 @@ class Qingxiao(BaseChar):
                 or self.task.find_one(Labels.qingxiao_h1, threshold=self.HEAVY_THRESHOLD))
 
     def handle_heavy(self, is_h2):
+        def consumed():
+            if self.task.in_team()[:2] != (True, self.index):
+                return False
+            if self.task.find_one(Labels.qingxiao_h2, threshold=self.HEAVY_THRESHOLD):
+                return not is_h2
+            return not self.task.find_one(Labels.qingxiao_h1, threshold=self.HEAVY_THRESHOLD)
+
         start = time.time()
         self.task.mouse_down()
         try:
             while self.time_elapsed_accounting_for_freeze(start) < self.HEAVY_TIMEOUT:
                 self.task.next_frame()
-                if (is_h2 and not self.task.in_team()[0]) or self.heavy_available():
+                if not consumed():
                     continue
                 self.sleep(self.HEAVY_CONFIRM)
                 self.task.next_frame()
-                if (not is_h2 or self.task.in_team()[0]) and not self.heavy_available():
+                if consumed():
                     return True
             return False
         finally:

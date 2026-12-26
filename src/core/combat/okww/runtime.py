@@ -91,9 +91,11 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self._break_ready = False
         self._combat_seen = 0.0
 
-    def next_frame(self):
+    def next_frame(self, *, reuse_recent=False):
         self._checkpoint()
         delay = 0.025 - (time.monotonic() - self._last_frame)
+        if reuse_recent and delay > 0 and self.frame is not None:
+            return self.frame
         if delay > 0:
             self._wait(delay)
         frame = self.images.screenshot()

@@ -164,9 +164,9 @@ class BaseChar:
         return len(other_chars) == 2 and all(char.buff_time > 0 and char.has_buff() for char in other_chars)
 
     def cycle(self):
-        self.cycle_start()
-        while self.time_elapsed_accounting_for_freeze(
-                self.cycle_start_time) < self.cycle_time_out + self.cycle_intro_time:
+        start = time.time()
+        while self.time_elapsed_accounting_for_freeze(start) < self.cycle_time_out + self.cycle_intro_time:
+            self.cycle_start()
             if self.do_cycle():
                 self.cycle_sleep()
                 continue
@@ -179,6 +179,8 @@ class BaseChar:
 
     def cycle_start(self):
         self.cycle_start_time = time.time()
+        # Short attack sleeps do not refresh the HUD. Reuse only a just-captured frame.
+        self.task.next_frame(reuse_recent=True)
 
     def cycle_sleep(self, duration=0.1):
         to_sleep = duration - (time.time() - self.cycle_start_time)

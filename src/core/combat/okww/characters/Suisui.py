@@ -39,7 +39,6 @@ class Suisui(BaseChar):
         forte2_at = None
         while True:
             self.cycle_start()
-            self.task.next_frame()
             elapsed = self.time_elapsed_accounting_for_freeze(start)
             f2 = self.match_score(Labels.suisui_forte2)
             f3 = self.match_score(Labels.suisui_forte3)
