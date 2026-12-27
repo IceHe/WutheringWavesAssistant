@@ -49,6 +49,37 @@ def locked_replay(*, party_visible=True):
 
 
 class CycleFrameTest(unittest.TestCase):
+    def test_one_capture_per_checked_cycle_even_when_animation_hides_team(self):
+        runtime = runtime_for(locked_replay())
+        runtime.images = Mock()
+        runtime.images.screenshot.return_value = runtime.frame
+        char = BaseChar(runtime, 0)
+        char.refresh_combat_frame()
+        runtime.images.screenshot.assert_called_once()
+        runtime.in_liberation = True
+        char.refresh_combat_frame()
+        self.assertEqual(runtime.images.screenshot.call_count, 2)
+
+    def test_target_cache_expires_on_capture_even_for_reused_image_buffers(self):
+        frame = np.zeros_like(locked_replay())
+        runtime = runtime_for(frame)
+        runtime.images = Mock()
+        runtime.images.screenshot.return_value = frame
+        unlocked = runtime.get_feature_by_name(runtime.get_target_names()[1])
+        with patch.object(runtime, "find_best_match_in_box", wraps=runtime.find_best_match_in_box) as match:
+            for expected in (None, False, True):
+                if expected is False:
+                    unlocked.box.crop_frame(frame)[:] = unlocked.mat
+                elif expected is True:
+                    frame[:] = locked_replay()
+                runtime.next_frame()
+                match.reset_mock()
+                self.assertIs(runtime.target_state(), expected)
+                self.assertTrue(match.called)
+                match.reset_mock()
+                self.assertIs(runtime.target_state(), expected)
+                match.assert_not_called()
+
     def test_short_cycle_refreshes_stale_frame_and_reuses_recent_capture(self):
         runtime = runtime_for(np.zeros((10, 10, 3), dtype=np.uint8))
         runtime.images = Mock()
@@ -297,6 +328,24 @@ class RotationTest(unittest.TestCase):
         char.perform()
         char.perform_standard.assert_called_once()
 
+    def test_switch_waits_through_hidden_hud_without_extra_inputs(self):
+        runtime = self.runtime
+        runtime._choose_switch_target = Mock(return_value=self.sub)
+        runtime.update_lib_portrait_icon = Mock()
+        runtime.check_combat = Mock()
+        runtime.send_key = Mock()
+        runtime.click = Mock()
+        self.active.f_break = Mock()
+        self.sub.wait_switch = Mock(return_value=False)
+        frames = iter([(False, -1, 0), (False, -1, 0), (True, self.sub.index, 3)])
+        runtime.in_team = Mock(return_value=(True, self.active.index, 3))
+        runtime.next_frame = Mock(side_effect=lambda: setattr(runtime.in_team, "return_value", next(frames)))
+        runtime.switch_next_char(self.active, free_intro=True)
+        runtime.send_key.assert_called_once_with(self.sub.index + 1)
+        runtime.click.assert_not_called()
+        self.assertTrue(self.sub.is_current_char)
+        self.assertFalse(self.active.is_current_char)
+
     def test_switch_failure_does_not_mark_target_current(self):
         runtime = self.runtime
         runtime._choose_switch_target = Mock(return_value=self.sub)
@@ -410,6 +459,21 @@ class RotationRecoveryTest(unittest.TestCase):
         char.do_perform()
         char.perform_everything.assert_called_once()
 
+    def test_minimum_threshold_does_not_match_suppressed_region_again(self):
+        frame = np.arange(27, dtype=np.uint8).reshape(3, 3, 3)
+        runtime = runtime_for(frame)
+        locate = cv2.minMaxLoc
+        calls = 0
+
+        def bounded_locate(scores):
+            nonlocal calls
+            calls += 1
+            self.assertLessEqual(calls, 2)
+            return locate(scores)
+
+        with patch.object(cv2, "minMaxLoc", side_effect=bounded_locate):
+            self.assertEqual(len(runtime.find_feature(template=frame, threshold=-1)), 1)
+
     def test_target_state_distinguishes_unlocked_from_unknown(self):
         frame = np.zeros_like(replay("all_cd_1080p"))
         vision = runtime_for(frame)
@@ -438,6 +502,7 @@ class RotationRecoveryTest(unittest.TestCase):
         char.liberation_available = Mock(return_value=True)
         char.send_liberation_key = Mock()
         with patch("src.core.combat.okww.characters.BaseChar.time") as clock:
+            clock.monotonic.return_value = 10
             clock.time.side_effect = [10, 10.1, 10.2, 11.4, 11.6]
             self.assertFalse(char.click_liberation())
         self.assertEqual(char.send_liberation_key.call_count, 2)

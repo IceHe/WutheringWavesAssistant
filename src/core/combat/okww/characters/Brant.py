@@ -74,8 +74,7 @@ class Brant(BaseChar):
                 self.task.jump()
             self.click()
             click = 1 - click
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.click_echo()
         return True
 
@@ -85,8 +84,7 @@ class Brant(BaseChar):
             self.send_resonance_key()
             if time.time() - start > 1:
                 break
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
 
     def click_jump_with_click(self, delay=0.1):
         click = 0

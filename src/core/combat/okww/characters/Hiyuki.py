@@ -46,19 +46,8 @@ class Hiyuki(BaseChar):
             else:
                 self.perform_standard()
 
-        if self.has_long_action2():
-            lib_success = self.perform_lib()
-            if lib_success:
-                self.sleep(self.POST_LIB_SETTLE)
-                self.switch_next_char()
-                return
-
-            elif self.lib_permission and self.liberation_available():
-                if self.hold_liberation():
-                    self.sleep(self.POST_LIB_SETTLE)
-                    self.switch_next_char()
-                    return
-
+        if self.has_long_action2() and self.perform_lib():
+            self.sleep(self.POST_LIB_SETTLE)
         self.switch_next_char()
 
     def perform_opening(self):
@@ -79,8 +68,6 @@ class Hiyuki(BaseChar):
 
         while self.has_long_action() and self.time_elapsed_accounting_for_freeze(self.last_perform) < timeout:
             self.click_echo(time_out=0)
-            self.click_resonance(send_click=False, time_out=0)
-
             if self.liberation_available():
                 if self.click_liberation():
                     self.logger.debug('hiyuki perform lib1')
@@ -89,15 +76,17 @@ class Hiyuki(BaseChar):
             if self.is_mouse_forte_full():
                 self.task.click(key="right")
                 if not self.heavy_click_forte(check_fun=self.is_mouse_forte_full):
-                    self.sleep(0.05)
+                    self.task.next_frame()
                     continue
                 if self.task.wait_until(self.liberation_available, post_action=self.click_with_interval, time_out=0.5):
                     if self.click_liberation():
                         self.logger.debug('hiyuki perform lib1')
                         return
-            else:
-                self.click(interval=0.1)
+            elif not self.click_resonance(send_click=False, time_out=0)[0]:
+                if self.fallback_attack():
+                    break
             self.sleep(0.05)
+            self.task.next_frame()
 
     def perform_lib(self):
         start = time.time()
@@ -105,15 +94,9 @@ class Hiyuki(BaseChar):
         if self.has_intro and self.check_outro() == 'char_linnai':
             timeout = self.LINNAI_FIELD_TIME_OUT
 
-        is_timeout = False
-
         while self.has_long_action2() and self.time_elapsed_accounting_for_freeze(start) < timeout:
             self.f_break()
             self.click_echo(time_out=0)
-
-            # 优化图像识别日志和复用
-            lib_heavy_avail = self.lib_heavy_available()
-            self.logger.debug(f"hiyuki find mouse_forte: {lib_heavy_avail}")
 
             is_timeout = self.time_elapsed_accounting_for_freeze(start) >= timeout - 0.5
             if self.lib_permission and self.liberation_available() and (self.lib2_count >= self.LIB2_KENDO_COUNT or is_timeout):
@@ -122,19 +105,13 @@ class Hiyuki(BaseChar):
                     self.lib2_count = 0
                     return True
 
-            # 注意确认 click_resonance 的返回值类型，防止 TypeError
-            res_resonance = self.click_resonance(send_click=False, time_out=0)
-            if res_resonance and res_resonance[0]:
-                if is_timeout:
-                    break
-                self.continues_normal_attack(self.POST_RES_NORMAL_ATTACK_TIME)
-            elif lib_heavy_avail:
-                if is_timeout:
-                    break
+            if is_timeout:
+                break
+            if self.lib_heavy_available():
                 if not self.wait_locked(self.WAIT_LOCK_TIME_OUT):
                     continue
                 if not self.heavy_click_forte(check_fun=self.lib_heavy_available):
-                    self.sleep(0.05)
+                    self.task.next_frame()
                     continue
                 self.lib2_count += 1
                 self.logger.debug(f"hiyuki heavy count: {self.lib2_count}")
@@ -144,22 +121,21 @@ class Hiyuki(BaseChar):
                         self.lib2_count = 0
                         return True
                 self.sleep(0.1)
-            elif bool(self.task.find_one('hiyuki_left', threshold=0.5)):
-                self.task.wait_until(lambda: not bool(self.task.find_one('hiyuki_left', threshold=0.5)),
-                                     post_action=self.click, time_out=3.0)
-                if is_timeout:
-                    break
-                self.sleep(0.1)
+            elif self.click_resonance(send_click=False, time_out=0)[0]:
+                self.continues_normal_attack(self.POST_RES_NORMAL_ATTACK_TIME)
+            elif self.task.find_one('hiyuki_left', threshold=0.5):
+                self.click(interval=0.1)
             elif bool(self.task.find_one('hiyuki_right', threshold=0.5)):
                 self.task.click(key="right", interval=1.0)
                 self.sleep(0.1)
-            else:
-                self.click()
+            elif self.fallback_attack():
+                return False
 
             self.sleep(0.05)
+            self.task.next_frame()
 
         # 循环外的兜底判定
-        if self.lib_permission and self.liberation_available():
+        if self.lib_permission and self.liberation_available() and self.wait_locked(self.WAIT_LOCK_TIME_OUT):
             if self.hold_liberation():
                 self.logger.warning('hiyuki perform lib2 (final fallback)')
                 self.lib2_count = 0
@@ -179,22 +155,39 @@ class Hiyuki(BaseChar):
         return bool(self.task.wait_until(self.has_long_action2, post_action=self.click, time_out=time_out))
 
     def hold_liberation(self):
-        if not self.task.use_liberation:
+        if (not self.task.use_liberation or self.task.in_team()[:2] != (True, self.index)
+                or not self.liberation_available()):
             return False
-        last_click = 0
-        self.logger.debug('hold_liberation start')
-        start = time.time()
-        while self.task.in_team()[0] and (self.liberation_available() or self.task.get_cd('liberation') <= self.HOLD_LIB_CD_WAIT) and time.time() - start < self.HOLD_LIB_TIME_OUT:
-            if time.time() - start > last_click:
-                self.task.send_key_down(self.get_liberation_key())
-                last_click += 0.2
-            self.sleep(0.05)
-        self.task.in_liberation = True
-        self.task.send_key_up(self.get_liberation_key())
-        self.task.wait_until(lambda: self.task.in_team()[0], time_out=3)
-        self.task.in_liberation = False
-        self.add_freeze_duration(start, time.time() - start)
-        self.logger.info(f'hold_liberation end {time.time() - start}')
+        key = self.get_liberation_key()
+        deadline = time.monotonic() + self.HOLD_LIB_TIME_OUT
+        self.task.send_key_down(key)
+        try:
+            while time.monotonic() < deadline:
+                self.task.next_frame()
+                if self.task.in_team()[:2] != (True, self.index):
+                    break
+                if self.task.get_cd('liberation') > self.HOLD_LIB_CD_WAIT:
+                    break
+        finally:
+            self.task.send_key_up(key)
+
+        if not self.task.in_team()[0]:
+            start = time.time()
+            self.task.in_liberation = True
+            try:
+                if not self.task.wait_until(lambda: self.task.in_team()[0], time_out=7):
+                    self.task.combat_event("R_unknown")
+                    self.task.liberation_timeout(self)
+                    return False
+            finally:
+                self.task.in_liberation = False
+            self.add_freeze_duration(start, time.time() - start)
+        elif self.task.get_cd('liberation') <= self.HOLD_LIB_CD_WAIT:
+            self.record_liberation_miss()
+            return False
+        if self.task.in_team()[:2] != (True, self.index):
+            return False
+        self.record_liberation_use()
         return True
 
     def get_switch_priority(self, current_char=None, has_intro=False, target_low_con=False):

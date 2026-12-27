@@ -26,7 +26,7 @@ class Verina(BaseChar):
         """3A -> 大招 -> E -> 声骸 -> (重击) -> 跳跃 -> 2A; 协奏满/超时则提前结束去切人。"""
         self.start = time.time()
 
-        self.continues_normal_attack(self.NORMAL_ATTACK_TIME)
+        self.continues_normal_attack(self.NORMAL_ATTACK_TIME, until_con_full=True)
 
         # 依次放 大招 -> E -> 声骸; -> 每步前检查协奏满/超时, 命中则提前结束去切人.
         for cast_skill in (self.cast_liberation, self.cast_resonance, self.cast_echo):
@@ -37,14 +37,17 @@ class Verina(BaseChar):
         if self.should_stop():
             return
 
-        self.task.wait_until(lambda: self.task.in_team()[0], time_out=2.0)
-        self.sleep(self.RECOVER_TIME)
+        if not self.task.wait_until(lambda: self.task.in_team()[:2] == (True, self.index), time_out=2.0):
+            return
+        if self.task.wait_until(self.should_stop, time_out=self.RECOVER_TIME):
+            return
 
         if self.is_mouse_forte_full() and self.can_heavy_attack():
             self.heavy_attack(self.HEAVY_ATTACK_TIME)
             self.last_heavy = time.time()
-        self.task.jump(after_sleep=0.01)
-        self.continues_normal_attack(self.JUMP_ATTACK_TIME)
+        if not self.should_stop():
+            self.task.jump(after_sleep=0.01)
+            self.continues_normal_attack(self.JUMP_ATTACK_TIME, until_con_full=True)
 
     def cast_resonance(self):
         """共鸣(E)可用则放。"""

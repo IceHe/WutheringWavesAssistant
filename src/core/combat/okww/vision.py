@@ -224,7 +224,8 @@ class Vision:
                                    original_w, original_h, score, feature_name))
                 if limit == 1:
                     break
-                result[max(0, my - nh + 1):my + nh, max(0, mx - nw + 1):mx + nw] = -1
+                # -1 is a valid score threshold for callers collecting raw template scores.
+                result[max(0, my - nh + 1):my + nh, max(0, mx - nw + 1):mx + nw] = -np.inf
         matches.sort(key=lambda m: m.confidence, reverse=True)
         return matches[:limit] if limit else matches
 

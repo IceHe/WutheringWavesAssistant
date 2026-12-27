@@ -69,7 +69,9 @@ class Aemeath(BaseChar):
 
     def perform_everything(self):
         start = time.time()
-        while self.time_elapsed_accounting_for_freeze(start) < 12:
+        rotation_start = start
+        while (self.time_elapsed_accounting_for_freeze(start) < 12
+               and self.time_elapsed_accounting_for_freeze(rotation_start) < 24):
             self.cycle_start()
             if self.handle_heavy():
                 start = time.time()
@@ -82,17 +84,20 @@ class Aemeath(BaseChar):
                     return
                 action_performed = True
             elif self.enhance_e_available():
-                if self.click_resonance(has_animation=True, send_click=True, animation_min_duration=0.5,
-                                        time_out=1.5)[0]:
+                enhanced = self.click_resonance(has_animation=True, send_click=True, animation_min_duration=0.5,
+                                                time_out=1.5)[0]
+                if enhanced:
                     self.record_enhance_e()
                     self.click_echo(time_out=0)
                     self.task.next_frame()
-                self.lib()
+                action_performed = self.lib() or enhanced
                 if self.lib2_cast_this_turn:
                     return
-                action_performed = True
             else:
-                self.click()
+                if self.required_action_pending():
+                    self.click()
+                elif self.fallback_attack():
+                    return
                 action_performed = False
             if action_performed:
                 start = self.continue_after_action(start)

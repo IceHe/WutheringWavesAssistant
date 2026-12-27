@@ -22,8 +22,7 @@ class Qiuyuan(BaseChar):
             if self.flying() and not self.is_mouse_forte_full():
                 self.shorekeeper_auto_dodge()
             self.click()
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.click_resonance()
         self.switch_next_char()
 

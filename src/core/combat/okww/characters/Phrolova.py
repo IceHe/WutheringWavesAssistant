@@ -59,8 +59,7 @@ class Phrolova(BaseChar):
             if self.heavy_and_liber():
                 return self.switch_next_char()
             if self.is_mouse_forte_full():
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
                 continue
             if self.resonance_available() and 1 < time.time() - start:
                 if perform_under_outro:
@@ -75,8 +74,7 @@ class Phrolova(BaseChar):
                     self.res_ready = True
                     break
             self.task.click()
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.switch_next_char()
 
     def _cantarella_outro_ready(self, current_char, has_intro):

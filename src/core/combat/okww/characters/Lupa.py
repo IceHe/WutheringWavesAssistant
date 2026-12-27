@@ -97,8 +97,7 @@ class Lupa(BaseChar):
             click = 1 - click
             if self.judge_forte() == 2:
                 return
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
 
     def res_wolf(self, timeout=1):
         self.logger.debug('perform res wolf')
@@ -113,8 +112,7 @@ class Lupa(BaseChar):
             click = True
             if time.time() - start > timeout:
                 break
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         if click:
             self.last_liberation = -1
             self.wolf = False

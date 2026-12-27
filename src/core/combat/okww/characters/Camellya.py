@@ -26,12 +26,7 @@ class Camellya(BaseChar):
         return super().get_switch_priority(current_char, has_intro, target_low_con)
 
     def wait_resonance_not_gray(self, timeout=5):
-        start = time.time()
-        while self.current_resonance() == 0:
-            self.click()
-            self.sleep(0.1)
-            if time.time() - start > timeout:
-                self.logger.error('wait wait_resonance_not_gray timed out')
+        return self.continues_click_until(lambda: self.current_resonance() > 0, timeout)
 
     def on_combat_end(self, chars):
         self.switch_other_char()
@@ -56,10 +51,13 @@ class Camellya(BaseChar):
         freeze_forte_check = False
         freeze_forte_time = 0
         self.last_forte = 0
-        while time.time() - budding_start_time < loop_time or self.task.find_one('camellya_budding', threshold=0.7):
+        while time.time() - budding_start_time < loop_time + 3:
+            if time.time() - budding_start_time >= loop_time and not self.task.find_one('camellya_budding', threshold=0.7):
+                break
             if not budding:
                 if self.ephemeral_ready() and self.is_con_full():
-                    self.ephemeral_cast()
+                    if not self.ephemeral_cast():
+                        break
                     budding = True
                 else:
                     self.click(interval=0.1)
@@ -151,10 +149,15 @@ class Camellya(BaseChar):
 
     def ephemeral_cast(self):
         self.check_combat()
-        while self.ephemeral_ready():
-            self.send_resonance_key()
-            self.sleep(0.1)
+        if not self.ephemeral_ready():
+            return False
+        self.send_resonance_key()
+        if not self.task.wait_until(lambda: not self.ephemeral_ready(), time_out=2,
+                                    post_action=lambda: self.send_resonance_key(interval=0.1)):
+            return False
+        self.record_resonance_use()
         self.sleep(1.1)
+        return True
 
     def get_forte(self, budding=False):
         box = self.task.box_of_screen_scaled(3840, 2160, 1630, 2002, 2176, 2004, name='camellya_forte', hcenter=True)
@@ -334,8 +337,7 @@ class Camellya(BaseChar):
                 self.logger.info(f'check_target Release')
                 self.task.mouse_up()
             self.logger.info(f'check_combat')
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
             if is_heavy_att:
                 self.logger.info(f'check_target Retry')
                 self.task.mouse_down()

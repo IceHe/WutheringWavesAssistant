@@ -119,7 +119,7 @@ class Rotation:
 
     def refresh_cd(self):
         current = self.get_current_char()
-        if current is None or not self.in_team()[0]:
+        if current is None or self.in_team()[:2] != (True, current.index):
             return
         index = current.index
         previous = self.cds.get(index)
@@ -476,17 +476,27 @@ class Rotation:
         from .characters.ShoreKeeper import ShoreKeeper
         last_click = 0
         start = time.time()
+        hidden_since = None
         while True:
             in_team, current_index, _ = self.in_team()
             already_switched = in_team and current_index == switch_to.index
-            if not already_switched and not (isinstance(switch_to, ShoreKeeper) and has_intro):
+            if in_team and not already_switched and not (isinstance(switch_to, ShoreKeeper) and has_intro):
                 self.check_combat()
                 in_team, current_index, _ = self.in_team()
                 already_switched = in_team and current_index == switch_to.index
             now = time.time()
             if now - start > 10:
                 self.raise_not_in_combat('failed switch chars')
-            if in_team and current_index == current_char.index:
+            if not in_team:
+                # An intro can hide the party for seconds. Do not send inputs into the animation.
+                if hidden_since is None:
+                    hidden_since = now
+                elif now - hidden_since > 5:
+                    self.raise_not_in_combat(f'party HUD missing switching {current_char} to {switch_to}')
+                self.next_frame()
+                continue
+            hidden_since = None
+            if current_index == current_char.index:
                 self.update_lib_portrait_icon()
                 if not has_intro and current_char.is_con_full():
                     self.next_frame()
@@ -515,29 +525,17 @@ class Rotation:
                     continue
                 if now - last_click > 0.1:
                     self.send_key(switch_to.index + 1)
-                    self.sleep(0.001)
                     last_click = now
-                    self.log_debug('switch not detected, send click')
-                    self.click()
-                    self.sleep(0.001)
-                in_team, current_index, _ = self.in_team()
-            if not in_team:
-                logger.info(f'not in team while switching chars_{current_char}_to_{switch_to} {now - start}')
-                # if self.debug:
-                #     self.screenshot(f'not in team while switching chars_{current_char}_to_{switch_to} {now - start}')
-                # Intro animations can briefly hide the whole party HUD.
-                # Wait for it to return before deciding that combat ended.
-                if now - start > 5:
-                    self.raise_not_in_combat(
-                        f'switch too long failed chars_{current_char}_to_{switch_to}, {now - start}')
-                self.next_frame()
-                continue
+                    self.next_frame()
+                    if self.in_team()[:2] == (True, current_char.index):
+                        self.click()
+                    continue
             if current_index == switch_to.index:
                 self.in_liberation = False
                 if not has_intro:
                     current_char.f_break(check_f_on_switch=True)
+                self.combat_event("switch")
                 if self.warmup is not None:
-                    self.warmup.stats.event("switch")
                     self.warmup.switched(current_char, switch_to, has_intro and not free_intro, self.chars)
                 self._record_switch_chain(current_char, switch_to, has_intro)
                 current_char.switch_out(con_full=has_intro)

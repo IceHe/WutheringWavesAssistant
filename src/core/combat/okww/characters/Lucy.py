@@ -12,13 +12,7 @@ class Lucy(BaseChar):
 
     def do_perform(self):
         # 切入时立即执行处决（协同角色已关闭自动处决）
-        try:
-            if hasattr(self.task, 'check_f_break') and self.task.check_f_break():
-                self.task.f_break()
-            elif getattr(self.task, 'can_break', False):
-                self.task.f_break()
-        except Exception:
-            pass
+        self.task.f_break()
         if not self.is_forte_full():
             self.perform_standard()
         self.perform_liberation()
@@ -55,51 +49,20 @@ class Lucy(BaseChar):
         self.f_break()
         self.perform_enhanced_heavy()
 
-        # 若重击后仍未亮，边普攻边等最多 6s
         if not self.is_mouse_forte_full():
-            fill_start = time.time()
-            while not self.is_mouse_forte_full() and time.time() - fill_start < 6.0:
-                self.task.click()
-                self.sleep(0.1)
-                if hasattr(self.task, 'next_frame'):
-                    try:
-                        self.task.next_frame()
-                    except Exception:
-                        pass
-
+            self.continues_click_until(self.is_mouse_forte_full, time_out=6)
         if self.is_mouse_forte_full():
             self.task.mouse_down()
-            press_start = time.time()
-            while time.time() - press_start < 2.5:
-                time.sleep(0.05)
-                if hasattr(self.task, 'next_frame'):
-                    try:
-                        self.task.next_frame()
-                    except Exception:
-                        pass
-            self.task.mouse_up()
+            try:
+                self.sleep(2.5, check_combat=False)
+            finally:
+                self.task.mouse_up()
             self.sleep(0.1)
-            # 等黄条变红（最多2s）
-            wait_liber_start = time.time()
-            liber_after = self.liberation_available()
-            while time.time() - wait_liber_start < 2.0 and not liber_after:
-                time.sleep(0.1)
-                liber_after = self.liberation_available()
-                if hasattr(self.task, 'next_frame'):
-                    try:
-                        self.task.next_frame()
-                    except Exception:
-                        pass
-            if self.echo_available():
-                self.click_echo(time_out=0)
-        else:
-            # 仍未亮，Q后再 R
-            if self.echo_available():
-                self.click_echo(time_out=0)
+            self.task.wait_until(self.liberation_available, time_out=2)
+        if self.echo_available():
+            self.click_echo(time_out=0)
 
-        if self.liberation_available():
-            self.click_liberation(send_click=True, wait_if_cd_ready=self.LIB_CD_WAIT)
-            self.record_liberation_use()
+        if self.liberation_available() and self.click_liberation(send_click=True, wait_if_cd_ready=self.LIB_CD_WAIT):
             self.logger.info('Lucy perform lib: Started')
             for _ in range(self.LIB_CLICK_COUNT):
                 self.click()

@@ -84,8 +84,7 @@ class Cartethyia(BaseChar):
                 if self.try_lib_big():
                     return self.switch_next_char()
                 self.click_with_interval()
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
             self.n4_time = time.time()
         self.try_lib_big()
         self.switch_next_char()
@@ -112,10 +111,11 @@ class Cartethyia(BaseChar):
         self.logger.debug(f'click_resonance start')
         last_click = 0
         resonance_click_time = 0
+        deadline = time.monotonic() + 8
         while True:
-            if resonance_click_time != 0 and time.time() - resonance_click_time > 8:
+            if time.monotonic() >= deadline:
                 self.task.in_liberation = False
-                self.logger.error(f'click_resonance too long, breaking {time.time() - resonance_click_time}')
+                self.logger.warning('Cartethyia resonance did not finish within 8s')
                 self.task.screenshot('click_resonance too long, breaking')
                 break
             self.check_combat()
@@ -241,8 +241,7 @@ class Cartethyia(BaseChar):
                     self.task.wait_until(lambda: not self.flying(), time_out=3)
                     start = time.time()
                 self.click(interval=0.1, after_sleep=0.01)
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
             self.logger.debug(f'sword2: click duration {time.time() - start}')
         res = False
         if not self.buffs.get('sword3'):
@@ -255,13 +254,13 @@ class Cartethyia(BaseChar):
         if not self.buffs.get('sword1'):
             if not has_perform_action:
                 self.logger.info('acquire missing buffs')
-            self.task.mouse_down()
             start = time.time()
-            while time.time() - start < 1.5:
-                if self.task.find_one('forte_cartethyia_sword1', threshold=0.9):
-                    break
-                self.task.next_frame()
-            self.task.mouse_up()
+            self.task.mouse_down()
+            try:
+                self.task.wait_until(lambda: self.task.find_one('forte_cartethyia_sword1', threshold=0.9),
+                                     time_out=1.5)
+            finally:
+                self.task.mouse_up()
             self.check_combat()
             self.logger.debug(f'sword1: heavy_att duration {time.time() - start}')
         if not any(self.buffs.values()):

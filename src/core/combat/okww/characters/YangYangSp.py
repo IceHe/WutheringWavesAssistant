@@ -48,6 +48,7 @@ class YangYangSp(BaseChar):
                 else:
                     resonance_available = 0
                 self.sleep(0.05)
+                self.task.next_frame()
         finally:
             self.task.mouse_up()
             # Let the released heavy attack settle before another character reads

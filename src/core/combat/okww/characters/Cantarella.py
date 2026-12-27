@@ -51,8 +51,7 @@ class Cantarella(BaseChar):
                 forte_delay = now
             elif now - forte_delay > 0.5:
                 break
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.task.mouse_up()
         self.click_echo()
         self.switch_next_char()

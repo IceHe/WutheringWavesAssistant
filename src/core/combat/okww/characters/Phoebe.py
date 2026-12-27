@@ -196,40 +196,38 @@ class Phoebe(BaseChar):
                 if time.time() - check_forte > 1:
                     if condition() or self.judge_forte() == 0:
                         return
-                else:
                     check_forte = time.time()
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
             self.continues_right_click(0.05)
         if self.perform_heavy_attack():
             self.state["starflash_combo"] += 1
 
     def perform_heavy_attack(self):
-        if self.absolution_or_confession() == State.UNAVAILABLE:
-            self.logger.info('perform heavy_attack')
-            flying = False
-            outer_start = time.time()
-            while self.heavy_attack_ready():
-                if time.time() - outer_start > 2:
-                    return False
-                self.task.mouse_down()
-                mouse_hold_start = time.time()
-                while time.time() - mouse_hold_start < 0.5:
-                    if not self.heavy_attack_ready():
-                        self.task.mouse_up()
-                        return True
-                    if flying := self.flying():
-                        break
+        if self.absolution_or_confession() != State.UNAVAILABLE or not self.heavy_attack_ready():
+            return False
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            self.task.mouse_down()
+            try:
+                hold_end = min(time.monotonic() + 0.5, deadline)
+                while time.monotonic() < hold_end:
                     self.task.next_frame()
+                    if not self.heavy_attack_ready():
+                        return self.task.in_team()[:2] == (True, self.index)
+                    if self.flying():
+                        break
+            finally:
                 self.task.mouse_up()
-                if flying:
-                    self.logger.info('flying')
-                    self.task.wait_until(lambda: not self.flying(),
-                                         post_action=lambda: self.click(interval=0.1, after_sleep=0.1), time_out=2)
-                    outer_start = time.time()
-                self.check_combat()
-                self.task.next_frame()
-            return True
+            if self.flying():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not self.task.wait_until(
+                        lambda: not self.flying(), post_action=self.click_with_interval, time_out=remaining):
+                    return False
+            self.refresh_combat_frame()
+            if self.task.in_team()[:2] != (True, self.index):
+                return False
+            if not self.heavy_attack_ready():
+                return True
         return False
 
     def click_resonance_once(self):

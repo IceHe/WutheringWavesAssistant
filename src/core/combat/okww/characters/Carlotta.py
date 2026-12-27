@@ -3,10 +3,13 @@ import cv2
 import numpy as np
 
 from ..compat import color_range_to_bound
-from .BaseChar import BaseChar, SwitchPriority
+from .BaseChar import BaseChar, RESONANCE_STILL_READY_TIME_OUT, SwitchPriority
 
 
 class Carlotta(BaseChar):
+    LIBERATION_INPUT_TIMEOUT = 0.4
+    CLICK_DURING_LIBERATION_CONFIRMATION = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.switch_lock = -1
@@ -38,16 +41,10 @@ class Carlotta(BaseChar):
         if self.heavy_click_forte(check_fun=self.is_mouse_forte_full):
             return self.switch_next_char()
         if self.liberation_available() and not self.need_fast_perform():
-            auto_dodge = -1
-            while self.liberation_available():
-                if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
-                    self.shorekeeper_auto_dodge()
-                if self.click_liberation_1():
-                    auto_dodge = time.time()
-                self.check_combat()
-            self.click_echo()
-            self.switch_lock = time.time()
-            return self.switch_next_char()
+            if self.fire_liberation_chain(self.click_liberation_1):
+                self.click_echo()
+                self.switch_lock = time.time()
+                return self.switch_next_char()
         if self.resonance_available():
             if self.bullet == 0:
                 self.heavy_attack()
@@ -58,66 +55,26 @@ class Carlotta(BaseChar):
         self.continues_normal_attack(0.31)
         self.switch_next_char()
 
-    def click_liberation_1(self):
-        if self.press_w == 1:
-            self.task.send_key_down(key='w')
-            click = self.click_liberation()
-            self.task.send_key_up(key='w')
-            return click
-        else:
-            return self.click_liberation()
+    def fire_liberation_chain(self, cast):
+        last_cast = None
+        started = time.time()
+        while self.liberation_available() and self.time_elapsed_accounting_for_freeze(started) < 10:
+            if last_cast is not None and time.time() - last_cast > 0.5 and self.flying():
+                self.shorekeeper_auto_dodge()
+            if not cast():
+                break
+            last_cast = time.time()
+            self.check_combat()
+        return last_cast is not None
 
-    def click_liberation(self, con_less_than=-1, send_click=False, wait_if_cd_ready=0.1,
-                         animation_min_duration=0, click_f=True):
-        self.logger.debug('click_liberation start')
-        start = time.time()
-        last_click = 0
-        clicked = False
-        while self.liberation_available():  # clicked and still in team wait for animation
-            self.logger.debug('click_liberation liberation_available click')
-            now = time.time()
-            if now - last_click > 0.1:
-                self.send_liberation_key()
-                if not clicked:
-                    clicked = True
-                last_click = now
-            if time.time() - start > 0.4:
-                return False
-            self.task.next_frame()
-        if clicked:
-            if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.4,
-                                    post_action=self.click_with_interval):
-                self.task.in_liberation = True
-                self.logger.debug('not in_team successfully casted liberation')
-            else:
-                self.task.in_liberation = False
-                self.logger.warning('clicked liberation but no effect')
-                return False
-        else:
-            return clicked
-        start = time.time()
-        last_f_click = 0
-        while not self.task.in_team()[0]:
-            self.task.in_liberation = True
-            if not clicked:
-                clicked = True
-            now = time.time()
-            if (click_f and now - start >= animation_min_duration
-                    and now - last_f_click >= 0.1):
-                self.task.send_key('f')
-                last_f_click = now
-            if now - start > 7:
-                self.task.in_liberation = False
-                self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
-            self.task.next_frame()
-        duration = time.time() - start
-        self.add_freeze_duration(start, duration)
-        self.record_liberation_use()
-        self.task.in_liberation = False
-        self._liberation_available = False
-        if clicked:
-            self.logger.info(f'click_liberation end {duration}')
-        return clicked
+    def click_liberation_1(self):
+        if self.press_w != 1:
+            return self.click_liberation()
+        self.task.send_key_down(key='w')
+        try:
+            return self.click_liberation()
+        finally:
+            self.task.send_key_up(key='w')
 
     def click_resonance(self, post_sleep=0, has_animation=False, send_click=True, animation_min_duration=0,
                         check_cd=False, time_out=0):
@@ -128,11 +85,9 @@ class Carlotta(BaseChar):
         resonance_click_time = 0
         animated = False
         start = time.time()
-        last = start
         while True:
-            if time.time() - start > (time_out or 10):
+            if time.time() - start > (time_out or RESONANCE_STILL_READY_TIME_OUT):
                 self.task.in_liberation = False
-                self.alert_skill_failed()
                 break
             self.check_combat()
             now = time.time()
@@ -158,7 +113,8 @@ class Carlotta(BaseChar):
                     if has_animation:  # sleep if there will be an animation like Jinhsi
                         self.sleep(0.2, check_combat=False)
                 last_click = now
-            self.task.next_frame()
+            if self.task.skip_combat_check or self.task.in_liberation:
+                self.task.next_frame()
         self.task.in_liberation = False
         if clicked:
             self.sleep(post_sleep)
@@ -220,15 +176,9 @@ class Carlotta(BaseChar):
             self.liberation_ready = True
             return self.switch_next_char()
         if self.liberation_available() and self.continue_liberation:
-            auto_dodge = -1
-            while self.liberation_available():
-                if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
-                    self.shorekeeper_auto_dodge()
-                if self.click_liberation():
-                    auto_dodge = time.time()
-                    self.continue_liberation = False
-                    self.liberation_ready = False
-                self.check_combat()
+            if self.fire_liberation_chain(self.click_liberation):
+                self.continue_liberation = False
+                self.liberation_ready = False
         if self.echo_available():
             self.click_echo()
         self.continues_normal_attack(0.31)
@@ -251,24 +201,17 @@ class Carlotta(BaseChar):
             self.liberation_ready = True
             self.forte = 0
         self.check_combat()
-        self._liberation_available == False
-        self._resonance_available == False
+        self._liberation_available = False
+        self._resonance_available = False
         click = False
         liber = False
         if self.liberation_ready:
             while self.time_elapsed_accounting_for_freeze(self.last_perform) < 14:
                 if self.liberation_available() and not liber:
-                    auto_dodge = -1
-                    while self.liberation_available():
-                        if auto_dodge != -1 and time.time() - auto_dodge > 0.5 and self.flying():
-                            self.shorekeeper_auto_dodge()
-                        if self.click_liberation():
-                            self.liberation_ready = False
-                            liber = True
-                            self.forte = 0
-                            auto_dodge = time.time()
-                        self.check_combat()
+                    liber = self.fire_liberation_chain(self.click_liberation)
                     if liber:
+                        self.liberation_ready = False
+                        self.forte = 0
                         self.sleep(0.2)
                 if self.click_resonance()[0]:
                     self.continues_normal_attack(0.8)

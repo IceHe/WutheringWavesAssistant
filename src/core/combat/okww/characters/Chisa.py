@@ -87,8 +87,7 @@ class Chisa(BaseChar):
                 self.check_f_on_switch = False
                 return self.switch_next_char()
             self.click()
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.switch_next_char()
 
     def perform_forte(self):

@@ -27,7 +27,7 @@ class Rebecca(BaseChar):
                 start = time.time()
                 while not self.is_con_full() and time.time() - start < self.ATTACK_TIMEOUT:
                     self.continues_normal_attack(self.ATTACK_DURATION)
-                    time.sleep(0.1)
+                    self.sleep(0.1)
             return self.switch_next_char()
 
     def perform_combat(self):
@@ -59,15 +59,8 @@ class Rebecca(BaseChar):
 
         # 末次 E 后能量未满：普攻攒能直到蓄力图标出现（最多 4s）
         self.send_resonance_key()
-        wait_start = time.time()
-        while not self.is_mouse_forte_full() and time.time() - wait_start < 4.0:
-            self.task.click()
-            self.sleep(0.1)
-            if hasattr(self.task, 'next_frame'):
-                try:
-                    self.task.next_frame()
-                except Exception:
-                    pass
+        if not self.is_mouse_forte_full():
+            self.continues_click_until(self.is_mouse_forte_full, time_out=4)
         # 图标亮后蓄力重击（长按 1.5s）
         if self.is_mouse_forte_full():
             self.heavy_attack(1.5)

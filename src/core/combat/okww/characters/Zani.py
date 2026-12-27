@@ -216,8 +216,7 @@ class Zani(BaseChar):
                     return
                 if self.should_end_liberation(time_only=True) and self.click_liber2():
                     return
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
         self.continues_normal_attack(0.5)
         if cancel_last_smash:
             self.logger.info('cancel nightfall last smash')

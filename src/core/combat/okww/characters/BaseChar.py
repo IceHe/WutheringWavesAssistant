@@ -65,6 +65,8 @@ class BaseChar:
     """
 
     HEALER_FULL_CON_SWITCH_LOCKOUT = 16.0
+    LIBERATION_INPUT_TIMEOUT = 1.5
+    CLICK_DURING_LIBERATION_CONFIRMATION = False
 
     def __init__(self, task, index, char_name=None, confidence=1, ring_index=-1, char_type=CharType.MAIN_DPS,
                  buff_time=None):
@@ -87,6 +89,7 @@ class BaseChar:
         self.last_res = -1
         self.last_echo = -1
         self.last_liberation = -1
+        self._retry_liberation_at = 0.0
         self.has_intro = False
         self.has_sub_dps_intro = False
         self.is_current_char = False
@@ -433,8 +436,7 @@ class BaseChar:
                             and now - last_f_click >= 0.1):
                         self.task.send_key('f')
                         last_f_click = now
-                    self.task.next_frame()
-                    self.check_combat()
+                    self.refresh_combat_frame()
                     continue
                 elif self.task.in_liberation:
                     self.task.in_liberation = False
@@ -472,7 +474,9 @@ class BaseChar:
                     if has_animation:  # sleep if there will be an animation like Jinhsi
                         self.sleep(0.2, check_combat=False)
                 last_click = now
-            self.task.next_frame()
+            # check_combat captures the next frame at the top of a normal skill cycle.
+            if has_animation or self.task.skip_combat_check or self.task.in_liberation:
+                self.task.next_frame()
         self.task.in_liberation = False
         if clicked:
             self.sleep(post_sleep)
@@ -511,19 +515,26 @@ class BaseChar:
             return bool(self.heavy_click_forte(self.is_mouse_forte_full))
         return False
 
-    def heavy_click_forte(self, check_fun=None):
+    def heavy_click_forte(self, check_fun=None, *, time_out=2):
         """ 如果回路可用, 重击点击回路直到不可用
         """
         if check_fun is None:
             check_fun = self.is_forte_full
-        if check_fun():
-            self.task.mouse_down()
-            try:
-                success = self.task.wait_until(lambda: not check_fun(), time_out=2)
-            finally:
-                self.task.mouse_up()
-            self.sleep(0.05)
-            return success
+        if not check_fun() or self.task.in_team()[:2] != (True, self.index):
+            return False
+
+        def finished():
+            # Stop holding on a lost HUD or slot change, but never count that as a cast.
+            return self.task.in_team()[:2] != (True, self.index) or not check_fun()
+
+        self.task.mouse_down()
+        try:
+            stopped = self.task.wait_until(finished, time_out=time_out, settle_time=0.05)
+            success = stopped and self.task.in_team()[:2] == (True, self.index)
+        finally:
+            self.task.mouse_up()
+        self.sleep(0.05)
+        return success
 
     def send_liberation_key(self, after_sleep=0, interval=-1, down_time=0.01):
         """发送共鸣解放按键。
@@ -544,7 +555,14 @@ class BaseChar:
     def record_liberation_use(self):
         """更新共鸣解放的最后使用时间。"""
         self.last_liberation = time.time()
+        self._liberation_available = False
+        self._retry_liberation_at = 0.0
         self.task.combat_event("R")
+
+    def record_liberation_miss(self):
+        self._retry_liberation_at = time.monotonic() + 0.8
+        self.task.combat_event("R_missed")
+        self.logger.warning("%s liberation unconfirmed after input", self)
 
     def record_echo_use(self):
         """更新声骸技能的最后使用时间。"""
@@ -605,6 +623,11 @@ class BaseChar:
     def is_open_world_auto_combat(self):
         return self.task.is_open_world_auto_combat()
 
+    def refresh_combat_frame(self):
+        """Refresh once even during a protected animation, then check that same frame."""
+        self.task.next_frame()
+        self.task.check_combat(fresh=False)
+
     def check_combat(self):
         """检查战斗状态 (代理到 task.check_combat)。"""
         self.task.check_combat()
@@ -639,84 +662,90 @@ class BaseChar:
         Returns:
             bool: 如果成功释放则返回 True。
         """
-        if not self.task.use_liberation:
+        if not self.begin_liberation(con_less_than, send_click, wait_if_cd_ready, self.LIBERATION_INPUT_TIMEOUT):
             return False
-        if con_less_than > 0:
-            if self.get_current_con() > con_less_than:
-                return False
-        self.logger.debug(f'click_liberation start')
-        start = time.time()
-        last_click = 0
-        clicked = False
         if not self.task.in_liberation:
-            while self.liberation_available():  # clicked and still in team wait for animation
-                self.logger.debug(f'click_liberation liberation_available click')
+            return True
+
+        start = time.time()
+        last_f_click = 0
+        try:
+            while not self.task.in_team()[0]:
                 if send_click:
                     self.click(interval=0.1)
                 now = time.time()
-                if now - last_click > 0.1:
-                    self.send_liberation_key()
-                    if not clicked:
-                        clicked = True
-                    last_click = now
-                self.task.next_frame()
-                # A glowing icon can persist through hit stun. Allow the usual
-                # animation confirmation below, then return to the rotation.
-                if time.time() - start >= 1.5 or not self.task.in_team()[0]:
-                    break
-            if clicked:
-                if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.4,
-                                        post_action=self.click_with_interval if send_click else None):
-                    self.task.in_liberation = True
-                    self.logger.debug(f'not in_team successfully casted liberation')
-            else:
-                start = time.time()
-                while not self.has_cd('liberation') and time.time() - start < wait_if_cd_ready:
-                    self.send_liberation_key(after_sleep=0.05)
-                    clicked = True
-                    if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.1):
-                        self.task.in_liberation = True
-                        self.logger.debug(f'not in_team successfully casted liberation')
-                        break
-            if not self.task.in_liberation:
-                if not clicked:
+                if click_f and now - start >= animation_min_duration and now - last_f_click >= 0.1:
+                    self.task.send_key('f')
+                    last_f_click = now
+                if now - start > 7:
+                    self.task.combat_event("R_unknown")
+                    self.task.liberation_timeout(self)
                     return False
-                if (self.task.in_team()[:2] == (True, self.index)
-                        and self.task.has_cd("liberation", self.index) is True):
-                    self.logger.info("Liberation confirmed by cooldown without hidden HUD")
-                    self.record_liberation_use()
-                    self._liberation_available = False
-                    return True
-                self.task.combat_event("R_missed")
-                self.logger.warning("Liberation unconfirmed after input")
-                return False
-        start = time.time()
-        last_f_click = 0
-        while not self.task.in_team()[0]:
-            self.task.in_liberation = True
-            if not clicked:
-                clicked = True
-            if send_click:
-                self.click(interval=0.1)
-            now = time.time()
-            if (click_f and now - start >= animation_min_duration
-                    and now - last_f_click >= 0.1):
-                self.task.send_key('f')
-                last_f_click = now
-            if now - start > 7:
-                self.task.in_liberation = False
-                self.task.combat_event("R_unknown")
-                self.task.liberation_timeout(self)
-                return False
-            self.task.next_frame()
-        duration = time.time() - start
-        self.add_freeze_duration(start, duration)
+                self.task.next_frame()
+        finally:
+            self.task.in_liberation = False
+        self.add_freeze_duration(start, time.time() - start)
+        if self.task.in_team()[1] != self.index:
+            return False
         self.record_liberation_use()
-        self.task.in_liberation = False
-        self._liberation_available = False
-        if clicked:
-            self.logger.info(f'click_liberation end {duration}')
-        return clicked
+        return True
+
+    def begin_liberation(self, con_less_than, send_click, wait_if_cd_ready, timeout):
+        """Confirm the cast by a hidden HUD or a cooldown on this character.
+
+        The caller handles the animation when in_liberation is set. A cooldown
+        confirmation has no remaining animation and is recorded here.
+        """
+        if not self.task.use_liberation or (con_less_than > 0 and self.get_current_con() > con_less_than):
+            return False
+        start = time.time()
+        if self.task.in_liberation:
+            return True
+        if time.monotonic() < self._retry_liberation_at:
+            return False
+        # No cooldown does not imply enough energy. Wait for the icon before sending R.
+        if not self.liberation_available():
+            if wait_if_cd_ready <= 0 or self.has_cd('liberation'):
+                return False
+            if not self.task.wait_until(self.liberation_available, time_out=wait_if_cd_ready):
+                return False
+            start = time.time()
+
+        last_click = None
+        while self.task.in_team()[:2] == (True, self.index):
+            now = time.time()
+            if last_click is None or now - last_click > 0.1:
+                if send_click:
+                    self.click(interval=0.1)
+                self.send_liberation_key()
+                last_click = now
+            self.task.next_frame()
+            if time.time() - start >= timeout or self.task.in_team()[:2] != (True, self.index):
+                break
+            if not self.liberation_available():
+                break
+        if last_click is None:
+            return False
+
+        def animation_started():
+            visible, slot, _ = self.task.in_team()
+            return not visible or slot != self.index
+
+        click = send_click or self.CLICK_DURING_LIBERATION_CONFIRMATION
+        if not animation_started():
+            self.task.wait_until(animation_started, time_out=0.4,
+                                 post_action=self.click_with_interval if click else None)
+        visible, slot, _ = self.task.in_team()
+        if not visible:
+            self.task.in_liberation = True
+            return True
+        if slot != self.index:
+            return False
+        if self.task.has_cd("liberation", self.index) is True:
+            self.record_liberation_use()
+            return True
+        self.record_liberation_miss()
+        return False
 
     def on_combat_end(self, chars):
         """当战斗结束时, 角色可能需要执行的特定清理逻辑。
@@ -858,6 +887,8 @@ class BaseChar:
         Returns:
             bool: 如果可用则返回 True。
         """
+        if self._retry_liberation_at and time.monotonic() < self._retry_liberation_at:
+            return False
         return self.available('liberation', check_color=check_color)
 
     def __str__(self):
@@ -967,8 +998,10 @@ class BaseChar:
         self.check_combat()
         self.logger.debug('heavy attack start')
         self.task.mouse_down()
-        self.sleep(duration)
-        self.task.mouse_up()
+        try:
+            self.sleep(duration)
+        finally:
+            self.task.mouse_up()
         self.sleep(0.01)
         self.logger.debug('heavy attack end')
 

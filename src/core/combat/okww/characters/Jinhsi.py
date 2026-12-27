@@ -67,8 +67,7 @@ class Jinhsi(BaseChar):
                     self.logger.info(f'Jinhsi handle_incarnation start animation')
                     animation_start = time.time()
                 self.task.in_liberation = True
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.task.in_liberation = False
 
         if not self.click_echo():
@@ -84,6 +83,10 @@ class Jinhsi(BaseChar):
         start = time.time()
         while True:
             elapsed = time.time() - start
+            if elapsed >= 4:
+                self.incarnation_cd = False
+                self.logger.info("Jinhsi intro skill cooldown did not appear")
+                return
             if self.has_cd('resonance'):
                 if 0.3 < elapsed < 1.5:
                     self.incarnation_cd = True
@@ -96,8 +99,7 @@ class Jinhsi(BaseChar):
                     break
             else:
                 self.send_resonance_key(interval=0.1)
-            self.task.next_frame()
-            self.check_combat()
+            self.refresh_combat_frame()
 
         self.last_fly_e_time = start
         if self.click_liberation(send_click=True):
@@ -110,5 +112,5 @@ class Jinhsi(BaseChar):
         self.incarnation_cd = False
 
     def wait_resonance(self):
-        while not self.resonance_available():
-            self.send_resonance_key(interval=0.1)
+        return self.task.wait_until(self.resonance_available, time_out=2,
+                                    post_action=lambda: self.send_resonance_key(interval=0.1))

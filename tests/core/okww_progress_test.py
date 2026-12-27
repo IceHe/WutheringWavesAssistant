@@ -12,7 +12,8 @@ class ProgressTest(unittest.TestCase):
         self.task.warmup = CombatWarmup()
         self.task.warmup.completed = True
         self.char = BaseChar(self.task, 0)
-        self.task.chars = [self.char, Mock()]
+        self.task.chars = [self.char, Mock(index=1)]
+        self.task.is_slot_alive = Mock(return_value=True)
         self.stats = self.task.warmup.stats
         self.stats.enter(self.char)
         self.char.is_forte_full = Mock(return_value=False)
@@ -36,6 +37,77 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(self.sample(25, 30), ["switch"])
         self.task.get_current_con.return_value = 0.7
         self.assertEqual(self.sample(30, 65), [])
+
+    def test_instance_without_warmup_can_recover_and_resets_on_next_session(self):
+        self.task.warmup = None
+        self.task.stats.enter(self.char)
+        self.assertEqual(self.sample(0, 30), ["switch"])
+        self.assertEqual(self.task.stats.characters["1-BaseChar"]["switch_requests"], 1)
+        self.task.reset_session()
+        self.assertFalse(self.task.stats.characters)
+        self.assertIsNone(self.task.progress.baseline)
+
+    def test_no_switch_request_when_only_teammate_is_down(self):
+        self.task.is_slot_alive.return_value = False
+        self.assertEqual(self.sample(0, 35), [])
+        self.task.is_slot_alive.return_value = True
+        self.assertEqual(self.sample(35, 40), ["switch"])
+
+    def test_dodge_and_skill_throttles_are_independent_of_basic_clicks(self):
+        self.task._wait = Mock()
+        with patch("time.monotonic", return_value=10):
+            self.assertTrue(self.task.click(interval=0.1))
+            self.assertTrue(self.task.click(key="right", interval=1))
+            self.assertTrue(self.task.send_key("E", interval=0.2))
+            self.assertFalse(self.task.send_key("e", interval=0.2))
+            self.assertFalse(self.task.click(key="right", interval=1))
+        with patch("time.monotonic", return_value=10.2):
+            self.assertTrue(self.task.click(interval=0.1))
+            self.assertFalse(self.task.click(key="right", interval=1))
+
+    def test_no_liberation_input_without_energy_even_off_cooldown(self):
+        self.char.liberation_available = Mock(return_value=False)
+        self.char.has_cd = Mock(return_value=False)
+        self.char.send_liberation_key = Mock()
+        self.task.wait_until = Mock(return_value=False)
+        self.assertFalse(self.char.click_liberation())
+        self.char.send_liberation_key.assert_not_called()
+        self.assertEqual(self.stats.characters[self.stats.active]["R_missed"], 0)
+
+    def test_failed_cast_has_short_retry_delay_and_never_records_success(self):
+        self.char.liberation_available = Mock(side_effect=[True, False, True, False])
+        self.char.send_liberation_key = Mock()
+        self.task.next_frame = Mock()
+        self.task.wait_until = Mock(return_value=False)
+        self.task.has_cd = Mock(return_value=False)
+        with patch("time.monotonic") as clock:
+            clock.return_value = 20
+            self.assertFalse(self.char.click_liberation())
+            clock.return_value = 20.5
+            self.assertFalse(self.char.click_liberation())
+            self.char.send_liberation_key.assert_called_once()
+            clock.return_value = 21
+            self.assertFalse(self.char.click_liberation())
+        self.assertEqual(self.char.send_liberation_key.call_count, 2)
+        self.assertEqual(self.stats.characters[self.stats.active]["R_missed"], 2)
+        self.assertEqual(self.stats.characters[self.stats.active]["R"], 0)
+
+    def test_switch_during_confirmation_cannot_claim_another_slots_cooldown(self):
+        self.char.liberation_available = Mock(return_value=True)
+        self.char.send_liberation_key = Mock()
+        self.task.next_frame = Mock(side_effect=lambda: setattr(self.task.in_team, "return_value", (True, 1, 2)))
+        self.task.has_cd = Mock(return_value=True)
+        self.assertFalse(self.char.click_liberation())
+        self.task.has_cd.assert_not_called()
+        self.assertEqual(self.stats.characters[self.stats.active]["R"], 0)
+
+    def test_solo_liberation_can_recover_without_party_numbers(self):
+        self.task.chars = [self.char]
+        self.task.in_liberation = True
+        self.task.has_locked_combat_hud = Mock(return_value=True)
+        self.assertTrue(self.task._solo_hud())
+        self.task.chars.append(Mock())
+        self.assertFalse(self.task._solo_hud())
 
     def test_echo_once_then_progress_resets_timer(self):
         self.char.echo_available.return_value = True

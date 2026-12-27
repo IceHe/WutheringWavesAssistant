@@ -38,14 +38,21 @@ class Iuno(BaseChar):
         while self.time_elapsed_accounting_for_freeze(start) < time_out:
             cycle_start = time.time()
             heavy_success = False
+            heavy_attempts = 0
             while self.time_elapsed_accounting_for_freeze(
                     self.last_heavy) > 20 and self.task.find_feature("iuno_heavy",
                                                                      box="box_extra_action",
                                                                      threshold=0.6):
-                # 特殊重击可用
+                if heavy_attempts >= 2:
+                    self.logger.info("Iuno heavy still available after two attempts")
+                    return False
+                heavy_attempts += 1
                 self.sleep(0.05)
                 self.heavy_attack()
                 self.sleep(0.05)
+                self.task.next_frame()
+                if self.task.in_team()[:2] != (True, self.index):
+                    return False
                 heavy_success = True
             if heavy_success:
                 self.last_heavy = time.time()
@@ -59,8 +66,11 @@ class Iuno(BaseChar):
                     return True
             if not jumped and self.task.find_feature("iuno_jump", box="box_extra_action", threshold=0.6):
                 # 可以跳 起跳
-                while self.task.find_feature("iuno_jump", box="box_extra_action", threshold=0.6):
-                    self.task.jump(after_sleep=0.1)
+                if not self.task.wait_until(
+                        lambda: not self.task.find_feature("iuno_jump", box="box_extra_action", threshold=0.6),
+                        pre_action=lambda: self.task.jump(after_sleep=0.1),
+                        post_action=lambda: self.task.jump(after_sleep=0.1), time_out=1.2):
+                    return False
                 time_out += 3
                 jumped = True
                 if self.has_intro:
@@ -80,6 +90,7 @@ class Iuno(BaseChar):
                 last_action = "click"
                 self.click()
             self.sleep(0.1 - (time.time() - cycle_start))
+            self.task.next_frame()
 
     def on_combat_end(self, chars):
         self.switch_other_char()

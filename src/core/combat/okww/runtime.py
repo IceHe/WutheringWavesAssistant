@@ -11,7 +11,7 @@ from .characters.BaseChar import BaseChar
 from .characters.Lily import Lily
 from .inputs import CombatInput
 from .registry import char_dict
-from .progress import AttackProgress
+from .progress import AttackProgress, CombatStats
 from .rotation import NotInCombatException, Rotation
 from .vision import Vision
 
@@ -61,8 +61,6 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self._checkpoint = checkpoint
         self._open_world = open_world
         self.hints = ()
-        self._last_frame = 0.0
-        self._last_input = 0.0
         self._last_pickup = 0.0
         self.auto_pickup = False
         self.check_boss_hp = True
@@ -73,13 +71,17 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self.reset_session()
 
     def reset_session(self):
+        self._last_input = {}
+        self._session_stats = CombatStats()
         self.progress = AttackProgress()
         self.held_actions = set()
         self.pending_liberation = None
         self.support_chain_without_intro = 0
         self.chars = []
         self.frame = None
+        self._last_frame = 0.0
         self._skill_highlights = {}
+        self._target_reading = None
         self._team = None
         self._pending_team_size = None
         self._last_team = 0.0
@@ -99,14 +101,18 @@ class CombatRuntime(Rotation, Vision, CombatInput):
     def charging(self):
         return bool(self.held_actions)
 
+    @property
+    def stats(self):
+        # Exploration keeps counters across restarts. Instances own their session.
+        return self.warmup.stats if self.warmup is not None else self._session_stats
+
     def combat_event(self, name):
         self.progress.reset()
-        if self.warmup is not None:
-            self.warmup.stats.event(name)
+        self.stats.event(name)
 
     def basic_recovery(self, char):
-        if self.warmup is not None and self.warmup.stats.active is not None:
-            return self.progress.sample(self, char, self.warmup.stats)
+        if self.stats.active is not None:
+            return self.progress.sample(self, char, self.stats)
 
     def liberation_timeout(self, char):
         if self._open_world and self.warmup is not None:
@@ -135,6 +141,7 @@ class CombatRuntime(Rotation, Vision, CombatInput):
             raise NotInCombatException("Invalid combat frame")
         self.frame = frame[:, :, :3]
         self._skill_highlights.clear()
+        self._target_reading = None
         self._last_frame = time.monotonic()
         self._team = None
         self._update_slumberland()
@@ -153,6 +160,14 @@ class CombatRuntime(Rotation, Vision, CombatInput):
             self._last_team = self._last_frame
             if self._combat_seen:
                 self._combat_seen = self._last_frame
+
+    def target_state(self):
+        # Only cache captured frames. Manually supplied replay frames may be edited in place.
+        if not self._last_frame:
+            return super().target_state()
+        if self._target_reading is None or self._target_reading[0] is not self.frame:
+            self._target_reading = (self.frame, super().target_state())
+        return self._target_reading[1]
 
     def in_team(self):
         if self._team is None:
@@ -173,8 +188,11 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         # The markers also disappear in menus and during Liberation.
         if self._in_slumberland and len(self.chars) == 1:
             return True
-        if len(self.chars) > 1 or sum(bool(hint) for hint in self.hints) > 1 or self.in_liberation:
+        if len(self.chars) > 1 or sum(bool(hint) for hint in self.hints) > 1:
             return False
+        # Solo has no party numbers. Allow the skill row to signal the end of R.
+        if self.in_liberation:
+            return len(self.chars) == 1 and self.has_locked_combat_hud()
         return bool(self.has_target() and self.box_highlighted("resonance"))
 
     def in_team_and_world(self):

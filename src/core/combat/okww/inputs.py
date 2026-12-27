@@ -41,17 +41,19 @@ class CombatInput:
             self.raise_not_in_combat("Combat condition timed out")
         return False
 
-    def _can_send(self, interval):
+    def _can_send(self, action, interval):
         self._checkpoint()
+        if interval <= 0:
+            return True
         now = time.monotonic()
-        if interval > 0 and now - self._last_input < interval:
+        previous = self._last_input.get(action)
+        if previous is not None and now - previous < interval:
             return False
-        if interval > 0:
-            self._last_input = now
+        self._last_input[action] = now
         return True
 
     def send_key(self, key, down_time=0.02, interval=-1, after_sleep=0):
-        if not self._can_send(interval):
+        if not self._can_send(("key", str(key).upper()), interval):
             return False
         self.send_key_down(key)
         try:
@@ -90,11 +92,11 @@ class CombatInput:
         self.held_actions.discard(key)
 
     def click(self, interval=-1, after_sleep=0, key="left", down_time=0.02):
-        if not self._can_send(interval):
+        if not self._can_send(("mouse", key), interval):
             return False
         self._input.click(key, down_time, self._wait)
-        if key == "left" and self.warmup is not None and not self.combat_check_suspended:
-            self.warmup.stats.attack()
+        if key == "left" and not self.charging and not self.combat_check_suspended:
+            self.stats.attack()
         if after_sleep > 0:
             self.sleep(after_sleep)
         return True

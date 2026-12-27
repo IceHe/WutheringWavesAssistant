@@ -74,8 +74,7 @@ class Changli(BaseChar):
                         break
                 else:
                     forte_time = time.time()
-                self.check_combat()
-                self.task.next_frame()
+                self.refresh_combat_frame()
             if self.is_mouse_forte_full():
                 if not self.heavy_click_forte_with_retry():
                     return
@@ -105,68 +104,43 @@ class Changli(BaseChar):
         return forte
 
     def liberation_and_heavy(self, con_less_than=-1, send_click=False, wait_if_cd_ready=0, timeout=5):
-        if con_less_than > 0:
-            if self.get_current_con() > con_less_than:
-                return False
-        self.logger.debug('click_liberation start')
-        start = time.time()
-        last_click = 0
-        clicked = False
-        while time.time() - start < wait_if_cd_ready and not self.liberation_available() and not self.has_cd(
-                'liberation'):
-            self.logger.debug(f'click_liberation wait ready {wait_if_cd_ready}')
-            if send_click:
-                self.click(interval=0.1)
-            self.task.next_frame()
-        while self.liberation_available() and self.task.in_team()[0]:  # clicked and still in team wait for animation
-            self.logger.debug('click_liberation liberation_available click')
-            now = time.time()
-            if now - last_click > 0.1:
-                self.send_liberation_key()
-                if not clicked:
-                    clicked = True
-                    self.record_liberation_use()
-                last_click = now
-            if time.time() - start > timeout:
-                self.task.raise_not_in_combat('too long clicking a liberation')
-            self.task.next_frame()
-        if clicked:
-            if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.4):
-                self.task.in_liberation = True
-                self.logger.debug('not in_team successfully casted liberation')
-            else:
-                self.task.in_liberation = False
-                self.logger.warning('clicked liberation but no effect')
-                return False
-        start = time.time()
+        if not self.begin_liberation(con_less_than, send_click, wait_if_cd_ready, timeout):
+            return False
         hold = False
-        while not self.task.in_team()[0]:
-            self.task.in_liberation = True
-            if not clicked:
-                clicked = True
-                self.record_liberation_use()
-            if send_click:
-                self.click(interval=0.1)
-            if time.time() - start > 1.5 and not hold:
-                self.task.mouse_down()
-                hold = True
-            if time.time() - start > 7:
+        try:
+            if self.task.in_liberation:
+                start = time.time()
+                while not self.task.in_team()[0]:
+                    elapsed = time.time() - start
+                    if elapsed > 7:
+                        self.task.combat_event("R_unknown")
+                        self.task.liberation_timeout(self)
+                        return False
+                    if elapsed > 1.5 and not hold:
+                        self.task.mouse_down()
+                        hold = True
+                    if send_click and not hold:
+                        self.click(interval=0.1)
+                    self.task.next_frame()
                 self.task.in_liberation = False
-                self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
-            self.task.next_frame()
-        duration = time.time() - start
-        self.add_freeze_duration(start, duration)
-        self.task.in_liberation = False
-        consumed = False
-        if clicked:
-            self.logger.info(f'click_liberation end {duration}')
-            self.task.wait_until(lambda: self.task.in_team()[0] and self.is_mouse_forte_full(), time_out=0.6)
+                self.add_freeze_duration(start, time.time() - start)
+                if self.task.in_team()[1] != self.index:
+                    return False
+                self.record_liberation_use()
+
+            ready = self.task.wait_until(
+                lambda: self.task.in_team()[:2] == (True, self.index) and self.is_mouse_forte_full(),
+                time_out=0.6)
+            if hold and ready and self.task.wait_until(
+                    lambda: self.task.in_team()[:2] == (True, self.index) and not self.is_mouse_forte_full(),
+                    time_out=0.6):
+                return True
+        finally:
+            self.task.in_liberation = False
             if hold:
-                consumed = self.task.wait_until(lambda: self.task.in_team()[0] and not self.is_mouse_forte_full(),
-                                                time_out=0.6)
-        self.task.mouse_up()
+                self.task.mouse_up()
         self.check_combat()
-        return clicked and (consumed or self.heavy_click_forte_with_retry())
+        return self.task.in_team()[:2] == (True, self.index) and self.heavy_click_forte_with_retry()
 
     def flick_resonance(self, time_out=0.2, send_click=True):
         if send_click and self.resonance_available():

@@ -114,7 +114,8 @@ class AttackProgress:
             if char.echo_available():
                 stats.event("fallback")
                 return "echo"
-        if elapsed >= 5 and con == self.baseline == 1 and len(task.chars) > 1:
+        if (elapsed >= 5 and con == self.baseline == 1
+                and any(c and c is not char and task.is_slot_alive(c.index) for c in task.chars)):
             # Only yield with an outro. Never interrupt a hold or a scripted combo.
             stats.event("switch_requests")
             self.reset()

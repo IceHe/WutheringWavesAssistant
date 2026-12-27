@@ -157,8 +157,9 @@ class OKWWCombatSystem:
                 logger.exception("OKWW combat stopped after a backend error")
             finally:
                 runtime.release_inputs()
-                if self._open_world and runtime.warmup is not None:
-                    runtime.warmup.stats.leave()
+                runtime.stats.leave()
+                if runtime.warmup is None and runtime.stats.characters:
+                    runtime.stats.report("session end")
                 with self._lock:
                     if generation == self._generation:
                         self._active = False
@@ -178,8 +179,7 @@ class OKWWCombatSystem:
             allow_fallback = self._open_world or not self.check_boss_hp
             if not runtime.load_chars():
                 unlocked = False
-                if self._open_world and runtime.warmup is not None:
-                    runtime.progress.reset()
+                runtime.progress.reset()
                 if (allow_fallback and not self.combat_check_suspended
                         and runtime.pending_liberation is None and runtime.has_locked_combat_hud()):
                     if not using_basic_attacks:
@@ -210,11 +210,10 @@ class OKWWCombatSystem:
                 unlocked = missing
             try:
                 char = runtime.get_current_char()
-                if self._open_world and runtime.warmup is not None:
-                    runtime.warmup.stats.enter(char)
-                    if runtime.pending_liberation is not None:
-                        runtime.resolve_liberation(char)
-                    runtime.progress.reset()
+                runtime.stats.enter(char)
+                if runtime.pending_liberation is not None:
+                    runtime.resolve_liberation(char)
+                runtime.progress.reset()
                 char.perform()
             except CombatPartyHudUnavailable:
                 if self._open_world and runtime.warmup is not None:

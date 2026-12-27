@@ -29,14 +29,11 @@ class Linnai(BaseChar):
             self.click_liberation()
         if not self.is_mouse_forte_full():
             self.click_resonance()
-        self.task.wait_until(self.is_mouse_forte_full, post_action=self.click, time_out=2)
-        self.task.mouse_down()
-        if self.task.wait_until(lambda: not self.is_mouse_forte_full(), time_out=5):
-            self.task.mouse_up()
+        if not self.task.wait_until(self.is_mouse_forte_full, post_action=self.click_with_interval, time_out=2):
+            return
+        if self.heavy_click_forte(self.is_mouse_forte_full, time_out=5):
             self.sleep(0.4)
             self.perform_under_intro()
-        else:
-            self.task.mouse_up()
 
     def perform_under_intro(self):
         if not self.wait_for_accelerate_ready():

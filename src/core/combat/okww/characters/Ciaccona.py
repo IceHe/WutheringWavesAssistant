@@ -88,8 +88,7 @@ class Ciaccona(BaseChar):
             else:
                 self.click()
             click = 1 - click
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
 
     def continues_click_a(self, duration=0.6):
         start = time.time()

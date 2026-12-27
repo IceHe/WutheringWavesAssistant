@@ -45,8 +45,7 @@ class Zhezhi(BaseChar):
         while not self.resonance_blue():
             if time.time() - start > 0.3:
                 break
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         jump_intval = time.time() + 0.4
         self.task.mouse_down()
         while self.resonance_available() and self.resonance_blue():
@@ -60,8 +59,7 @@ class Zhezhi(BaseChar):
             if time.time() > jump_intval:
                 self.task.jump(after_sleep=0.01)
                 jump_intval += 0.4
-            self.check_combat()
-            self.task.next_frame()
+            self.refresh_combat_frame()
         self.task.mouse_up()
 
     def con_lock(self):

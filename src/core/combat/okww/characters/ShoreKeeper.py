@@ -35,7 +35,7 @@ class ShoreKeeper(BaseChar):
             self.task.skip_combat_check = True
             try:
                 self.logger.debug('ShoreKeeper wait intro animation')
-                time.sleep(0.1)
+                self.sleep(0.1, check_combat=False)
                 if not self.task.in_team_and_world():
                     self.task.wait_in_team_and_world(time_out=4, raise_if_not_found=False)
                 else:
@@ -44,7 +44,7 @@ class ShoreKeeper(BaseChar):
                 self.task.skip_combat_check = False
         self.click_echo(time_out=0)
         self.click_liberation()
-        if not self.click_resonance():
+        if not self.click_resonance()[0] and not self.is_con_full():
             self.heavy_click_forte(self.is_mouse_forte_full)
         self.switch_next_char()
 
