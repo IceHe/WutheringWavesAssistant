@@ -474,7 +474,8 @@ class DailyDisconnectTest(unittest.TestCase):
             ocr.return_value = disconnect_dialog()
             OcrQuery(ctx).snapshot(img=frame)
 
-        with patch.object(workflow.engine, "run", side_effect=scan_for_dialogs):
+        with patch("src.service.daily_workflow.Recorder"), patch.object(
+                workflow.engine, "run", side_effect=scan_for_dialogs):
             with self.assertRaises(AccountLoggedInElsewhere):
                 workflow.execute()
         workflow.local.combat_system.stop.assert_called_once_with(join=True)

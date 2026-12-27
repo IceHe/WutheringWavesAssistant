@@ -19,6 +19,7 @@ from src.gui.view.gallery_interface import GalleryInterface
 from src.gui.view.home_interface import HomeV2Interface
 from src.gui.view.param_interface import ParamInterface
 from src.gui.view.setting_interface import SettingInterface
+from src.gui.view.statistics_interface import StatisticsInterface
 from src.gui.view.terminal_interface import TerminalInterface
 from src.gui.common.config import ZH_SUPPORT_URL, EN_SUPPORT_URL, cfg, VERSION, VERSION_URLS
 from src.gui.common.globals import globalSignal
@@ -85,6 +86,7 @@ class MainWindow(FluentWindow):
         self.paramInterface = ParamInterface(self)
         self.noticeInterface = NoticeInterface(self)
         self.terminalInterface = TerminalInterface(self)
+        self.statisticsInterface = StatisticsInterface(self)
 
         self.settingInterface = SettingInterface(self)
 
@@ -122,6 +124,7 @@ class MainWindow(FluentWindow):
         self.navigationInterface.addSeparator()
         self.addSubInterface(self.noticeInterface, FIF.MEGAPHONE, self.tr('Notice'))
         self.addSubInterface(self.terminalInterface, Icon.TERMINAL, self.tr('Terminal'))
+        self.addSubInterface(self.statisticsInterface, FIF.HISTORY, self.tr('统计'))
 
         self.addSubInterface(
             self.settingInterface, FIF.SETTING, self.tr('Settings'), NavigationItemPosition.BOTTOM)

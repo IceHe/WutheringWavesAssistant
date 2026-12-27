@@ -220,6 +220,7 @@ class TacetRewardWorkflowTest(unittest.TestCase):
 class AccountTacetRewardWorkflowTest(unittest.TestCase):
     def run_tacet(self, *, initial, reads, outcome="claimed", account_suffix="6663"):
         local = daily_workflow.TaskLocal(account_suffix)
+        local.stats = self.stats = Mock()
         dungeon = local.tacetFieldHeartOfStillnessFSM
         for challenge in local.tacetSuppressionFSM.children:
             challenge.set_enabled(challenge is dungeon)
@@ -287,6 +288,8 @@ class AccountTacetRewardWorkflowTest(unittest.TestCase):
                 self.assertEqual(status, TaskStatus.COMPLETED)
                 self.assertEqual(ui.click_text.call_args_list.count(call(tr(I18nText.TacetFieldClaimX2), delay=0.4)),
                                  len(reads))
+                rewards = [c.args[2:] for c in self.stats.record.call_args_list if c.args[0] == "无音区"]
+                self.assertEqual(rewards, [(120, balance - 120) for balance in reads])
                 self.assertEqual(combat.start.call_count, len(reads))
                 self.assertEqual(ui.click_text.call_args_list.count(call(tr(I18nText.TacetFieldRestart), delay=0.3)),
                                  max(0, len(reads) - 1))
@@ -317,6 +320,7 @@ class AccountTacetRewardWorkflowTest(unittest.TestCase):
                 self.assertEqual(ui.click_text.call_args_list.count(call(tr(I18nText.TacetFieldClaimX2), delay=0.4)), 1)
                 self.assertNotIn(call(tr(I18nText.TacetFieldRestart), delay=0.3), ui.click_text.call_args_list)
                 combat.start.assert_called_once()
+                self.assertFalse(any(c.args[0] == "无音区" for c in self.stats.record.call_args_list))
                 if outcome == "replenish":
                     ui.click_text.assert_any_call(tr(I18nText.WeeklyCancel), delay=0.2)
 

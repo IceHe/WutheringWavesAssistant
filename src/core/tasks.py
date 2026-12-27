@@ -17,6 +17,7 @@ from src.config import logging_config
 from src.config.config import parse_daily_account_suffixes
 from src.core import message
 from src.core.dungeon import Dungeon
+from src.service.daily_notifications import notify
 from src.core.exceptions import AccountLoggedInElsewhere, ScreenshotError, StopError
 from src.core.geometry import AnchorPoint, Align
 from src.core.message import MsgSource, MsgTaskStatus, MsgType
@@ -575,6 +576,17 @@ def _report_daily_result(ctx, succeeded):
     time.sleep(0.1)
 
 
+def _begin_daily_run(ctx, suffix=None):
+    from src.service.daily_stats import Recorder
+
+    notify(ctx.ipc, "start", suffix)
+    recorder = Recorder(suffix)
+    ctx.daily_recorder = recorder
+    recorder.sync = True
+    recorder.record("流程", "已开始")
+    notify(ctx.ipc, "run", recorder.run)
+
+
 def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
     from src.service.daily_workflow import DailyWorkflow
     from src.service.saved_accounts import SavedAccountLoginTimeout, SavedAccountSwitcher
@@ -585,6 +597,7 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
         if not ctx.runtime.stop_event.is_set():
             raise StopError()
         logger.info("Daily account %d/%d: switching to account ending in %s", index, len(suffixes), suffix)
+        _begin_daily_run(ctx, suffix)
         try:
             switcher.enter(suffix)
             ctx.shared = SharedContext()
@@ -595,6 +608,8 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
             finally:
                 release_press_key(ctx)
         except AccountLoggedInElsewhere:
+            ctx.daily_recorder.record("流程", "异地登录")
+            notify(ctx.ipc, "finish", "被顶号，日常中断")
             if not ctx.runtime.stop_event.is_set():
                 raise StopError()
             logger.warning("Account ending in %s logged in elsewhere, skipping its remaining dailies", suffix)
@@ -602,6 +617,8 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
             switcher.return_after_disconnect()
             continue
         except SavedAccountLoginTimeout as error:
+            ctx.daily_recorder.record("流程", "登录超时")
+            notify(ctx.ipc, "finish", "登录超时")
             if not ctx.runtime.stop_event.is_set():
                 raise StopError()
             logger.warning("%s; skipping its dailies for this run", error)
@@ -609,6 +626,7 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
             continue
         if not ctx.runtime.stop_event.is_set():
             raise StopError()
+        notify(ctx.ipc, "finish", "日常完成" if succeeded else "日常失败")
         if succeeded:
             logger.info("Dailies completed for account ending in %s", suffix)
         else:
@@ -654,6 +672,7 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                             raise ValueError(f"Unknown tacet discord nests {sorted(unknown_nests)} "
                                              f"for account ending in {suffix}")
             except ValueError as error:
+                notify(ipc, "finish", "账号配置错误")
                 logger.error("Multi-account dailies: %s", error)
                 _report_daily_result(ctx, False)
                 return
@@ -670,6 +689,7 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                 logger.exception("Error while preparing the game window for dailies")
                 ready = False
             if not ready:
+                notify(ipc, "finish", "游戏启动失败")
                 logger.error("Daily task could not connect to the game client window")
                 _report_daily_result(ctx, False)
                 return
@@ -703,12 +723,20 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
             else:
                 from src.service.daily_workflow import DailyWorkflow
 
-                DailyWorkflow(ctx).execute()
+                _begin_daily_run(ctx)
+                workflow = DailyWorkflow(ctx)
+                workflow.embedding = True
+                _report_daily_result(ctx, workflow.execute())
 
+        except AccountLoggedInElsewhere:
+            notify(ipc, "finish", "被顶号，日常中断")
+            _report_daily_result(ctx, False)
         except (KeyboardInterrupt, StopError):
             logger.info("Daily task stopped")
+            notify(ipc, "finish", "日常已停止")
         except Exception as e:
             logger.exception(e)
+            notify(ipc, "finish", "日常异常")
             _report_daily_result(ctx, False)
         finally:
             logger.info(f"每日任务结束, task_id: {spec.task_id}")
@@ -723,6 +751,7 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
 
     except Exception as e:
         logger.exception(e)
+        notify(ipc, "finish", "日常异常")
 
 
 def boss_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):

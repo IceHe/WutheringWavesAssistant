@@ -97,7 +97,9 @@ class DailyTacetNestTest(unittest.TestCase):
     def test_completed_card_is_skipped_even_when_its_button_is_not_visible(self):
         self.local.tacetDiscordNestFSM.children = [self.nest]
         self.cards = [self.title, TextBox(850, 170, 910, 190, "41／41", 1.0)]
+        self.local.stats = Mock()
         self.assertTrue(self.run_nest())
+        self.local.stats.record.assert_called_once_with("聚落", self.title.text)
         self.assertEqual(self.nest.status, TaskStatus.COMPLETED)
         self.ui.click_bbox.assert_not_called()
         self.combat.start.assert_not_called()

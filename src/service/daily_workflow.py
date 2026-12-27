@@ -1,3 +1,4 @@
+import json
 import logging
 import random
 import re
@@ -24,6 +25,7 @@ from src.service.common_workflow import (
     object_detection, search_icon_guidebook, AsyncPickup, RoiEx, Slider, is_white_text, ObjectDetector,
     search_icon_terminal_bottom_toolbar,
 )
+from src.service.daily_stats import Recorder, record
 from src.service.tacet_rewards import (FORGERY_CLAIM_BUTTONS, TACET_CLAIM_BUTTONS, claim_tacet_double_reward,
                                        open_forgery_reward_dialog, open_tacet_reward_dialog)
 from src.util import img_util
@@ -37,6 +39,7 @@ class TaskLocal:
 
     def __init__(self, account_suffix: str | None = None):
         self.account_suffix = account_suffix
+        self.stats = None
         self.account_forgery_id: str | None = None
         self.account_forgery_claims = 0
         self.forgery_double_only = False
@@ -392,6 +395,8 @@ def globalDispatcher(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[s
     """检查是否在有效页面（如：终端），不在则esc尝试离开（副本等）"""
     ui = UIOp(ctx)
     ui.activate().sleep(0.1).snapshot()
+    if getattr(local, "stats", None):
+        local.stats.identify(ui)
 
     page = GlobalPage(ctx)
 
@@ -631,6 +636,9 @@ def doGuidebook(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[str]:
         logger.warning(f"Page not found: {ctx.tr(I18nText.Guidebook).raw}")
         return None
 
+    if getattr(local, "stats", None):
+        local.stats.identify(ui)
+
     def _click_icon(_icon, _keyword):
         icon_point = None
         for _ in range(2):
@@ -748,6 +756,7 @@ def doActivityDaily(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     if not result:
         return _fail()
     # 不管活跃度满没满都算完成
+    record(local, "日常", "已检查活跃奖励")
     fsm.complete()
     return True
 
@@ -826,6 +835,7 @@ def doActivityWeekly(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[b
     ))
     if ui.sleep(0.3).snapshot().search(ctx.tr(I18nText.PdrLimitReached), pts_roi):
         logger.info(f"Weekly Activity Pts: {ctx.tr(I18nText.PdrLimitReached).raw}")
+        record(local, "游园上限")
         if res_claim:
             fsm.complete()
             return True
@@ -859,6 +869,8 @@ def __doClaimActivityPts(ctx: NodeContext, local: TaskLocal, num_points: int, in
 
     # 检查100活跃点是否为灰色已领取
     if ColorRule().points(pts_sp[num_points - 1]).colors(grey).match(img):
+        if max_pts == 100:
+            record(local, "活跃已满")
         logger.info(rf"Activity Pts >= {max_pts}")
         return True
 
@@ -870,6 +882,8 @@ def __doClaimActivityPts(ctx: NodeContext, local: TaskLocal, num_points: int, in
         if not ui.sleep(0.5).wait().until(lambda: ui.snapshot().click_text(tap_close, times=2, interval=0.2)):
             return False
         ui.sleep(0.3)
+        if max_pts == 100:
+            record(local, "活跃已满")
         logger.info(rf"Activity Pts >= {max_pts}")
         return True
 
@@ -929,6 +943,7 @@ def doPhantasmaDreamlandRhapsody(ctx: NodeContext, local: TaskLocal, **kwargs) -
 
     wf = PhantasmaDreamlandRhapsodyWorkflow(ctx)
     wf.embedding = True
+    wf.local.stats = local.stats
     wf.execute()
     return True
 
@@ -1031,6 +1046,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
+            if cur_waveplate is not None:
+                record(local, "体力", balance=cur_waveplate)
             if cur_waveplate is None or waveplate_crystal is None:
                 return _fail()
             # 体力不足
@@ -1223,6 +1240,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
+                if cur_waveplate is not None:
+                    record(local, "体力", balance=cur_waveplate)
 
                 if cur_waveplate is None or waveplate_crystal is None:
                     return _fail()
@@ -1232,7 +1251,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                                        local.account_suffix, required_waveplate)
                         fsm.fail()
                         return _fail()
-                    return _claim_account_forgery_reward(ctx, local, ui, fsm, cur_waveplate - required_waveplate < required_waveplate)
+                    return _claim_account_forgery_reward(ctx, local, ui, fsm, cur_waveplate,
+                                                         cur_waveplate < 2 * required_waveplate)
                 if cur_waveplate < cost:
                     fsm.complete()
                     return True
@@ -1252,6 +1272,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 根据体力选择重新挑战还是离开
                 if ui.sleep(0.3).wait().until(
                         lambda: ui.snapshot().search(ctx.tr([I18nText.ForgeryExit, I18nText.ForgeryRestart]))):
+                    spent = cost * (2 if claim == I18nText.ForgeryClaimX2 else 1)
+                    record(local, "凝素领域", dungeon_name.raw, spent, cur_waveplate)
                     # TODO 开启挑战
                     if cur_waveplate >= cost:
                         _close_blitz_mode(ui)
@@ -1286,7 +1308,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
     return False
 
 
-def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, fsm: LatchTaskFSM, last_double: bool) -> bool:
+def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, fsm: LatchTaskFSM, balance: int,
+                                  last_double: bool) -> bool:
     double = local.forgery_double_only or local.account_forgery_claims == 0
     claim = I18nText.ForgeryClaimX2 if double else I18nText.ForgeryClaim
     exit_text = ctx.tr(I18nText.ForgeryExit)
@@ -1318,6 +1341,9 @@ def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, 
         fsm.fail()
         return False
 
+    dungeon = Dungeon.ForgeryChallenge[fsm.name]
+    spent = (dungeon.waveplate or 40) * (2 if double else 1)
+    record(local, "凝素领域", ctx.tr(dungeon.id).raw, spent, balance - spent)
     local.account_forgery_claims += 1
     logger.info("Account %s: confirmed forgery reward claim %d", local.account_suffix,
                 local.account_forgery_claims)
@@ -1374,6 +1400,8 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
+            if cur_waveplate is not None:
+                record(local, "体力", balance=cur_waveplate)
             if cur_waveplate is None or waveplate_crystal is None:
                 return _fail()
             # 体力不足
@@ -1593,6 +1621,8 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
+                if cur_waveplate is not None:
+                    record(local, "体力", balance=cur_waveplate)
 
                 if cur_waveplate is None or waveplate_crystal is None:
                     return _fail()
@@ -1615,6 +1645,8 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 根据体力选择重新挑战还是离开
                 if ui.sleep(0.3).wait().until(
                         lambda: ui.snapshot().search(ctx.tr([I18nText.SimulationExit, I18nText.SimulationRestart]))):
+                    spent = cost * (2 if claim == I18nText.SimulationClaimX2 else 1)
+                    record(local, "模拟训练", dungeon_name.raw, spent, cur_waveplate)
                     # TODO 开启挑战
                     if cur_waveplate >= cost:
                         _close_blitz_mode(ui)
@@ -1696,6 +1728,8 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
+            if cur_waveplate is not None:
+                record(local, "体力", balance=cur_waveplate)
             if cur_waveplate is None or waveplate_crystal is None:
                 return False
             if cur_waveplate < cost:
@@ -1856,6 +1890,8 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                         return _fail()
 
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
+                if cur_waveplate is not None:
+                    record(local, "体力", balance=cur_waveplate)
 
                 if cur_waveplate is None or waveplate_crystal is None:
                     return _fail()
@@ -1879,11 +1915,13 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                             lambda: ui.snapshot()
                                     and _close_blitz_mode(ui)
                                     and ui.click_text(ctx.tr(I18nText.WeeklyRestart), delay=0.4, times=2, interval=0.2)):
+                        record(local, "强敌讨伐", dungeon_name.raw, cost, cur_waveplate)
                         continue
                     return _fail()
 
-                ui.wait().until(
-                    lambda: ui.snapshot().click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2))
+                if ui.wait().until(
+                        lambda: ui.snapshot().click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2)):
+                    record(local, "强敌讨伐", dungeon_name.raw, cost, cur_waveplate)
                 fsm.complete()
                 if ui.sleep(2).wait_back_home():
                     ui.sleep(0.5)
@@ -1959,6 +1997,8 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
+            if cur_waveplate is not None:
+                record(local, "体力", balance=cur_waveplate)
             if cur_waveplate is None or waveplate_crystal is None:
                 if account_suffix:
                     logger.warning("Account %s: could not read waveplates before tacet challenge", account_suffix)
@@ -2178,6 +2218,8 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
+                if cur_waveplate is not None:
+                    record(local, "体力", balance=cur_waveplate)
 
                 if account_suffix:
                     if cur_waveplate is None:
@@ -2190,6 +2232,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     if not claim_tacet_double_reward(ctx, ui):
                         return _finish_account_challenge(False)
                     remaining = cur_waveplate - required_waveplate
+                    record(local, "无音区", dungeon_name.raw, required_waveplate, remaining)
                     logger.info("Account %s: confirmed tacet double claim, %d waveplates remaining",
                                 account_suffix, remaining)
                     if remaining < required_waveplate:
@@ -2233,6 +2276,8 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 根据体力选择重新挑战还是离开
                 if ui.sleep(0.3).wait().until(
                         lambda: ui.snapshot().search(ctx.tr([I18nText.TacetFieldExit, I18nText.TacetFieldRestart]))):
+                    spent = cost * (2 if claim == I18nText.TacetFieldClaimX2 else 1)
+                    record(local, "无音区", dungeon_name.raw, spent, cur_waveplate)
                     if cur_waveplate >= cost:
                         _close_blitz_mode(ui)
                         if ui.click_text(ctx.tr(I18nText.TacetFieldRestart), delay=0.3, times=2, interval=0.3):
@@ -2312,6 +2357,8 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
+            if cur_waveplate is not None:
+                record(local, "体力", balance=cur_waveplate)
             if cur_waveplate is None or waveplate_crystal is None:
                 return False
             if cur_waveplate < cost:
@@ -2324,6 +2371,8 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             remain, max_remain = match_remaining_attempts(result)
             if remain is None or not max_remain:
                 return _fail()
+            if 0 <= remain <= max_remain:
+                record(local, "周本剩余", str(remain))
             if remain == 0:
                 fsm.complete()
                 return True
@@ -2495,6 +2544,7 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 检查是否达到次数上限
                 if ui.search(ctx.tr(I18nText.YouHaveReachedTheChallengeLimit)):
                     logger.info(f"{ctx.tr(I18nText.YouHaveReachedTheChallengeLimit).raw}")
+                    record(local, "周本上限")
                     fsm.complete()
                     if ui.click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4):
                         if ui.sleep(2).wait_back_home():
@@ -2506,6 +2556,8 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     return True
 
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
+                if cur_waveplate is not None:
+                    record(local, "体力", balance=cur_waveplate)
 
                 if cur_waveplate is None or waveplate_crystal is None:
                     return _fail()
@@ -2529,11 +2581,13 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                             lambda: ui.snapshot()
                                     and _close_blitz_mode(ui)
                                     and ui.click_text(ctx.tr(I18nText.WeeklyRestart), delay=0.4, times=2, interval=0.2)):
+                        record(local, "周本", dungeon_name.raw, cost, cur_waveplate)
                         continue
                     return _fail()
 
-                ui.wait().until(
-                    lambda: ui.snapshot().click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2))
+                if ui.wait().until(
+                        lambda: ui.snapshot().click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2)):
+                    record(local, "周本", dungeon_name.raw, cost, cur_waveplate)
                 fsm.complete()
                 if ui.sleep(2).wait_back_home():
                     ui.sleep(0.5)
@@ -2662,6 +2716,7 @@ def doNightmarePurification(ctx: NodeContext, local: TaskLocal, **kwargs) -> boo
                     # 进度已刷满
                     if int(match.group(1)) == int(match.group(2)):
                         logger.info(f"{fsm.name}: ⏭️ skip because: {match.group(0)}")
+                        record(local, "梦魇祓除", dungeon_name.raw)
                         fsm.complete()
                         break
                 except Exception:
@@ -2726,6 +2781,7 @@ def doNightmarePurification(ctx: NodeContext, local: TaskLocal, **kwargs) -> boo
                     if ui.search(ctx.tr([
                         I18nText.ThisNightmareNestHasBeenPurified,
                         I18nText.ThisNightmareNestWillBeRefreshedTomorrow])):
+                        record(local, "梦魇祓除", dungeon_name.raw)
                         break
                     # 战斗文本：梦魇祓除
                     if ui.search(ctx.tr(I18nText.DungeonNightmarePurification)):
@@ -2893,6 +2949,7 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     defeated, total = progress
                     if defeated == total:
                         logger.info("%s: ⏭️ skip because: %d/%d", fsm.name, defeated, total)
+                        record(local, "聚落", dungeon_name.raw)
                         fsm.complete()
                         break
                     logger.info("%s: %d/%d", fsm.name, defeated, total)
@@ -2901,6 +2958,7 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 if not re.search(ctx.tr(I18nText.Challenge), button.text, re.I):
                     logger.warning("Unlock dungeon: %s", dungeon_name.raw)
+                    record(local, "未解锁", dungeon_name.raw)
                     fsm.complete()
                     break
                 if progress is None:
@@ -2993,6 +3051,7 @@ def doTacetDiscordNest(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 if fsm.count == 0:
                     fsm.fail()
                 return False
+            record(local, "聚落", dungeon_name.raw)
             logger.info("Challenge Complete")
 
             ui.sleep(0.5).snapshot()
@@ -3100,6 +3159,7 @@ def doMail(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         local.mailFSM.fail()
         return False
 
+    record(local, "日常", "已检查邮件")
     local.mailFSM.complete()
     ui.esc().sleep(1)
     return True
@@ -3183,6 +3243,7 @@ def doPioneerPodcast(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         if ui.sleep(0.2).snapshot().click_text(ctx.tr(I18nText.PioneerPodcastClaimAll), times=2, interval=0.2):
             ui.sleep(2).wait(3, 0.3).until(lambda: ui.snapshot().click_text(confirm, delay=0.2, times=2, interval=0.2))
 
+    record(local, "日常", "已检查电台")
     fsm.complete()
     ui.sleep(0.3).esc().sleep(1)
     return True
@@ -3203,7 +3264,7 @@ class DailyWorkflow(AbstractWorkflow):
     def execute(self, **kwargs):
         runtime = self.ctx.runtime
         watch_account_disconnect = runtime.watch_account_disconnect
-        runtime.watch_account_disconnect = self.local.account_suffix is not None
+        runtime.watch_account_disconnect = True
         try:
             logger.debug(f"task: {self.__class__.__name__}")
             self.ctx.runtime.taskFSM = self.fsm
@@ -3212,13 +3273,26 @@ class DailyWorkflow(AbstractWorkflow):
                 self.ctx.runtime.send(MsgType.TASK_STATUS, status=MsgTaskStatus.SUCCESS)
             self.ctx.control_service.activate()
             time.sleep(0.1)
+            self.local.stats = getattr(self.ctx, "daily_recorder", None) or Recorder(self.local.account_suffix)
+            targets = [self.ctx.tr(n.name).raw for n in self.local.tacetDiscordNestFSM.children if n.is_active]
+            record(self.local, "计划", json.dumps(targets, ensure_ascii=False))
+            if not self.local.stats.sync:
+                record(self.local, "流程", "已开始")
             self.engine.run(self, local=self.local, embedded=self.embedding, **kwargs)
+            record(self.local, "流程", "流程结束" if self.fsm.is_finished else "流程失败")
             return self.fsm.is_finished
         except AccountLoggedInElsewhere:
+            record(self.local, "流程", "异地登录")
             if self.local.combat_system is not None:
                 self.local.combat_system.stop(join=True)
             if not self.fsm.is_terminal:
                 self.fsm.fail()
+            raise
+        except StopError:
+            record(self.local, "流程", "已停止")
+            raise
+        except Exception:
+            record(self.local, "流程", "流程异常")
             raise
         finally:
             runtime.watch_account_disconnect = watch_account_disconnect

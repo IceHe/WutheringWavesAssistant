@@ -18,6 +18,7 @@ from src.core.runtime import RuntimeConfig, ResourceQuality
 from src.core.tasks import EchoMergeProcessTask
 from src.core.workflow import TaskSpec, IPCManager, GameLaunch
 from src.util import hwnd_util, file_util
+from src.service.daily_notifications import DailyReporter
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class TaskMonitor:
             self._run_EchoMergeProcessTask(task_name="EchoMergeProcessTask")
             return
         if "DailyTask" in self.running_tasks:
-            self._run_EchoMergeProcessTask(task_name="DailyTask")
+            self._monitor_daily()
             return
         elif "SoarToTheBeatMacroReplayTask" in self.running_tasks:
             self._run_SoarToTheBeatTask("SoarToTheBeatMacroReplayTask")
@@ -78,6 +79,42 @@ class TaskMonitor:
             self._run_SoarToTheBeatTask("SoarToTheBeatMacroRecordTask")
             return
         self._run_restart()
+
+    def _monitor_daily(self):
+        from src.gui.common.globals import globalSignal
+
+        task_name = "DailyTask"
+        process, event, _, ipc = self.running_tasks[task_name]
+        reporter = DailyReporter(self.game_path)
+        while self._monitor_event.is_set() and event.is_set():
+            try:
+                message = ipc.event_queue.get(timeout=1)
+            except queue.Empty:
+                if process.is_alive():
+                    reporter.check_game()
+                    continue
+                # A normal exit flushes queued messages before the process dies.
+                try:
+                    message = ipc.event_queue.get_nowait()
+                except queue.Empty:
+                    reporter.finish("日常进程意外退出")
+                    message = {"task": {task_name: "failed"}}
+            if "daily_notice" in message:
+                reporter.handle(*message["daily_notice"])
+                continue
+            status = message.get("task", {}).get(task_name)
+            if status in ("finished", "failed"):
+                reporter.finish("日常完成" if status == "finished" else "日常失败")
+                # Give the worker time to release controls and restore game audio.
+                for _ in range(20):
+                    if not self._monitor_event.is_set() or not process.is_alive():
+                        break
+                    time.sleep(.1)
+                if self._monitor_event.is_set():
+                    self.parent.stop_task_in_monitor(task_name)
+                    globalSignal.taskInfoBarSignal.emit(task_name, status, 3000)
+                return
+        reporter.finish("日常已停止")
 
     def _run_SoarToTheBeatTask(self, task_name: str):
         logger.info("任务监控线程开始运行")
@@ -426,6 +463,8 @@ class TaskMonitor:
 class MainController:
 
     def __init__(self):
+        from src.service import daily_sync
+        daily_sync.start()
         logger.debug("Initializing %s", self.__class__.__name__)
 
         from src.core.tasks import (

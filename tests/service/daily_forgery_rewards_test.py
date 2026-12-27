@@ -11,6 +11,7 @@ from src.service import daily_workflow
 class AccountForgeryRewardsTest(unittest.TestCase):
     def run_forgery(self, guidebook_reads, reward_reads, *, outcome="claimed", double_only=False):
         local = daily_workflow.TaskLocal("6663")
+        local.stats = self.stats = Mock()
         local.account_forgery_id = I18nText.WingfallChasm
         local.forgery_double_only = double_only
         dungeon = local.wingfallChasmFSM
@@ -91,6 +92,8 @@ class AccountForgeryRewardsTest(unittest.TestCase):
                 status, claims, combat, _, _ = self.run_forgery(waveplates, waveplates)
                 self.assertEqual(status, TaskStatus.COMPLETED)
                 self.assertEqual(claims, [0, 1])
+                rewards = [c.args[2:] for c in self.stats.record.call_args_list if c.args[0] == "凝素领域"]
+                self.assertEqual(rewards, [(80, initial - 80), (40, initial - 120)])
                 self.assertEqual(combat.start.call_count, 2)
 
     def test_checks_latest_waveplates_at_each_claim(self):
@@ -113,5 +116,6 @@ class AccountForgeryRewardsTest(unittest.TestCase):
                 self.assertEqual(status, TaskStatus.FAILED)
                 self.assertEqual(claims, [0])
                 combat.start.assert_called_once()
+                self.assertFalse(any(c.args[0] == "凝素领域" for c in self.stats.record.call_args_list))
                 if outcome == "replenish":
                     ui.click_text.assert_any_call(tr(I18nText.WeeklyCancel), delay=0.2)

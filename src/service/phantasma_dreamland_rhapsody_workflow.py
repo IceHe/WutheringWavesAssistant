@@ -13,6 +13,7 @@ from src.core.pages import UIOp, GlobalPage
 from src.core.task import TaskFSM, TaskStatus, TaskFSMGroup
 from src.core.workflow import node, WorkflowEngine, NodeContext, AbstractWorkflow
 from src.service.common_workflow import RoiEx
+from src.service.daily_stats import Recorder, record
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ class TaskLocal:
 
     def __init__(self):
         self.embedding: bool = False
+        self.stats = None
 
         self.phantasmaDreamlandRhapsodyFSM: TaskFSM = TaskFSM(name="PhantasmaDreamlandRhapsody")
 
@@ -84,6 +86,8 @@ def globalDispatcher(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[s
     """检查是否在有效页面（如：终端），不在则esc尝试离开（副本等）"""
     ui = UIOp(ctx)
     ui.activate().sleep(0.1).snapshot()
+    if local.stats:
+        local.stats.identify(ui)
 
     # 幻梦游园·狂想主页
     if ui.search(ctx.tr(I18nText.PhantasmaDreamlandRhapsody)) and ui.search(ctx.tr(I18nText.PdrDreamGallery)):
@@ -235,6 +239,7 @@ def doStart(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[bool]:
     cur_pts = __getWeeklyActivityPts(ctx, ui, roi=pts_roi)
     logger.info(f"Weekly Activity Pts: {cur_pts}/{max_pts}")
     if cur_pts >= max_pts:
+        record(local, "游园上限")
         local.phantasmaDreamlandRhapsodyFSM.complete()
         return False
 
@@ -475,9 +480,11 @@ def doPlay(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         # 挑战成功，返回主页
         if ui.search(ctx.tr(I18nText.PdrChallengeComplete)) and ui.search(ctx.tr(I18nText.PdrReturn)):
             logger.info(f"{ctx.tr(I18nText.PdrChallengeComplete).raw}")
+            record(local, "游园通关")
             cur_pts = __getWeeklyActivityPts(ctx, ui)
             if cur_pts >= max_pts:
                 logger.info(f"Weekly Activity Pts: {cur_pts}/{max_pts}")
+                record(local, "游园上限")
                 local.phantasmaDreamlandRhapsodyFSM.complete()
                 ui.click_text(ctx.tr(I18nText.PdrReturn), delay=0.3)
                 ui.sleep(0.2)
@@ -489,9 +496,11 @@ def doPlay(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         # 挑战失败，返回主页
         if ui.search(ctx.tr(I18nText.PdrChallengeFailed)) and ui.search(ctx.tr(I18nText.PdrReturn)):
             logger.info(f"{ctx.tr(I18nText.PdrChallengeFailed).raw}")
+            record(local, "游园失败")
             cur_pts = __getWeeklyActivityPts(ctx, ui)
             if cur_pts >= max_pts:
                 logger.info(f"Weekly Activity Pts: {cur_pts}/{max_pts}")
+                record(local, "游园上限")
                 local.phantasmaDreamlandRhapsodyFSM.complete()
                 ui.click_text(ctx.tr(I18nText.PdrReturn), delay=0.3)
                 ui.sleep(0.2)
@@ -535,6 +544,8 @@ class PhantasmaDreamlandRhapsodyWorkflow(AbstractWorkflow):
 
     def execute(self, **kwargs):
         try:
+            if not self.embedding:
+                self.local.stats = Recorder()
             logger.debug(f"task: {self.__class__.__name__}")
             self.ctx.runtime.taskFSM = self.fsm
             self.fsm.start()
