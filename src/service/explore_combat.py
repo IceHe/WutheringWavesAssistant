@@ -105,9 +105,18 @@ class OKWWTargetRecovery:
         self._last_bar_at = None
         self._next_attempt = 0.0
         self._hidden_since = None
+        self._restored = False
+
+    def confirmed_loss(self, now, enemy_bar):
+        # Fast recovery after an animation or with a visible enemy. Otherwise
+        # wait for another sample before toggling the lock.
+        return enemy_bar or self._restored or (
+            self._started_at is not None and now - self._started_at >= 0.35)
 
     def waiting_for_hud(self, now, visible):
         if visible:
+            if self._hidden_since is not None:
+                self._restored = True
             self._hidden_since = None
             return False
         if self._hidden_since is None:

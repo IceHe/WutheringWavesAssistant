@@ -65,25 +65,36 @@ class CombatInput:
     def send_key_down(self, key, after_sleep=0):
         self._checkpoint()
         self._input.key_down(str(key).upper())
+        if str(key).upper() == "E":
+            self.held_actions.add("E")
+            self.progress.reset()
         if after_sleep > 0:
             self.sleep(after_sleep)
 
     def send_key_up(self, key, after_sleep=0):
         self._input.key_up(str(key).upper())
+        if str(key).upper() == "E":
+            self.held_actions.discard("E")
         if after_sleep > 0:
             self.sleep(after_sleep)
 
     def mouse_down(self, key="left"):
         self._checkpoint()
         self._input.mouse_down(key)
+        if key == "left":
+            self.held_actions.add(key)
+            self.progress.reset()
 
     def mouse_up(self, key="left"):
         self._input.mouse_up(key)
+        self.held_actions.discard(key)
 
     def click(self, interval=-1, after_sleep=0, key="left", down_time=0.02):
         if not self._can_send(interval):
             return False
         self._input.click(key, down_time, self._wait)
+        if key == "left" and self.warmup is not None and not self.combat_check_suspended:
+            self.warmup.stats.attack()
         if after_sleep > 0:
             self.sleep(after_sleep)
         return True
@@ -104,3 +115,4 @@ class CombatInput:
 
     def release_inputs(self):
         self._input.release_inputs()
+        self.held_actions.clear()

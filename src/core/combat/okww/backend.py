@@ -56,7 +56,7 @@ class OKWWCombatSystem:
 
     @property
     def combat_check_suspended(self):
-        return self._runtime.combat_check_suspended
+        return self._runtime.combat_check_suspended or self._runtime.charging is True
 
     def set_warmup(self, warmup):
         self._runtime.warmup = warmup
@@ -157,6 +157,8 @@ class OKWWCombatSystem:
                 logger.exception("OKWW combat stopped after a backend error")
             finally:
                 runtime.release_inputs()
+                if self._open_world and runtime.warmup is not None:
+                    runtime.warmup.stats.leave()
                 with self._lock:
                     if generation == self._generation:
                         self._active = False
@@ -176,7 +178,10 @@ class OKWWCombatSystem:
             allow_fallback = self._open_world or not self.check_boss_hp
             if not runtime.load_chars():
                 unlocked = False
-                if allow_fallback and not self.combat_check_suspended and runtime.has_locked_combat_hud():
+                if self._open_world and runtime.warmup is not None:
+                    runtime.progress.reset()
+                if (allow_fallback and not self.combat_check_suspended
+                        and runtime.pending_liberation is None and runtime.has_locked_combat_hud()):
                     if not using_basic_attacks:
                         logger.info("OKWW using basic attacks while reading the party HUD")
                         using_basic_attacks = True
@@ -204,8 +209,18 @@ class OKWWCombatSystem:
                     missing = False
                 unlocked = missing
             try:
-                runtime.get_current_char().perform()
+                char = runtime.get_current_char()
+                if self._open_world and runtime.warmup is not None:
+                    runtime.warmup.stats.enter(char)
+                    if runtime.pending_liberation is not None:
+                        runtime.resolve_liberation(char)
+                    runtime.progress.reset()
+                char.perform()
             except CombatPartyHudUnavailable:
+                if self._open_world and runtime.warmup is not None:
+                    runtime.warmup.stats.team["hud_interruptions"] += 1
+                    runtime._wait(0.15)
+                    continue
                 if not allow_fallback or not runtime.has_locked_combat_hud():
                     raise
                 # Unwind the character action and recheck a fresh frame before sending any input.

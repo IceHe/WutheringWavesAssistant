@@ -356,6 +356,7 @@ class ExploreWorkflow(AbstractWorkflow):
         self._encounter = Encounter()
         self._combat_detector = ExploreCombatDetector()
         self._combat_limiter = RateLimiter(4)
+        self._combat_stats = None
         self._warmup = None
         self._resume_until = 0.0
         self._challenge_until = 0.0
@@ -1031,10 +1032,18 @@ class ExploreWorkflow(AbstractWorkflow):
             rechecking = now < self._okww_recheck_until
             cues = self._combat_detector.okww_cues(img, world_hud=self.ui.is_on_homepage(img),
                                                   fighting=fighting or rechecking)
+            if fighting and not cues.hud_visible and self._challenge_until:
+                self._tacet_field_active(img, now)
+                if self._warmup is None:
+                    self._stop_combat()
+                    return
             if fighting and recovery.waiting_for_hud(now, cues.hud_visible):
                 self._encounter.observe(True, now)
                 return
             field = cues.hud_visible and not cues.locked and self._tacet_field_active(img, now)
+            if fighting and self._combat_stats is not None and self._warmup is None:
+                self._stop_combat()
+                return
             # Only resume a previously engaged challenge. The objective alone must
             # not initiate combat while the player is entering or leaving the arena.
             wave = cues.hud_visible and now < self._challenge_until
@@ -1046,6 +1055,8 @@ class ExploreWorkflow(AbstractWorkflow):
                 fighting = self.combat_system is not None
                 self._encounter.handled = fighting
             if cues.locked:
+                if fighting and self._combat_stats is not None:
+                    self._combat_stats.lock(now, True)
                 recovery.reset()
                 return
 
@@ -1055,6 +1066,11 @@ class ExploreWorkflow(AbstractWorkflow):
             if field and not fighting:
                 return
             expired = recovery.expired(now, enemy_bar=cues.enemy_bar, fighting=fighting)
+            if fighting and cues.hud_visible:
+                if not field and not recovery.confirmed_loss(now, cues.enemy_bar):
+                    return
+                if self._combat_stats is not None and combat is not None:
+                    self._combat_stats.lock(now, False)
             if expired and not field and not resume_wave:
                 logger.info("Explore combat: target lock not recovered (%s, enemy_bar=%s)",
                             "retarget" if fighting else "before start", cues.enemy_bar)
@@ -1068,10 +1084,14 @@ class ExploreWorkflow(AbstractWorkflow):
                     and recovery.can_click(now, interval=3 if field else recovery.retry_interval(now))):
                 if self._target_input is None:
                     self._target_input = PostMessageCombatInput(self.ctx.window_service)
+                if fighting and self.combat_system.combat_check_suspended is True:
+                    return
                 self._target_input.click("middle", 0.05, self.ui.sleep)
+                if fighting and self._combat_stats is not None:
+                    self._combat_stats.team["relock_attempts"] += 1
 
     def _recheck_after_okww_combat(self):
-        self._stop_combat()
+        self._stop_combat("recheck")
         self._resume_until = time.monotonic() + 10
         self._encounter = Encounter()
         self._okww_recheck_until = time.monotonic() + OKWW_RECHECK_SECONDS
@@ -1105,6 +1125,8 @@ class ExploreWorkflow(AbstractWorkflow):
                 self._warmup = CombatWarmup()
                 logger.info("Explore combat: new opening rotation")
             combat_system.set_warmup(self._warmup)
+            self._combat_stats = self._warmup.stats
+            self._combat_stats.team["workers"] += 1
         combat_system.set_resonators(members, is_print=False)
         combat_system.is_async = True
         combat_system.check_boss_hp = False
@@ -1118,10 +1140,13 @@ class ExploreWorkflow(AbstractWorkflow):
         self._okww_recheck_until = 0.0
         self.last_time = time.monotonic()
 
-    def _stop_combat(self):
+    def _stop_combat(self, reason="stop"):
         self._okww_recheck_until = 0.0
         if self.combat_system is not None:
             self.combat_system.stop(join=True)
+            if self._combat_stats is not None:
+                self._combat_stats.report(reason)
+                self._combat_stats = None
             self.combat_system = None
             self._combat_frames = None
             self._automatic_combat = False

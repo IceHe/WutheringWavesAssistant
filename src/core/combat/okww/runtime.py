@@ -11,6 +11,7 @@ from .characters.BaseChar import BaseChar
 from .characters.Lily import Lily
 from .inputs import CombatInput
 from .registry import char_dict
+from .progress import AttackProgress
 from .rotation import NotInCombatException, Rotation
 from .vision import Vision
 
@@ -72,6 +73,9 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self.reset_session()
 
     def reset_session(self):
+        self.progress = AttackProgress()
+        self.held_actions = set()
+        self.pending_liberation = None
         self.support_chain_without_intro = 0
         self.chars = []
         self.frame = None
@@ -90,6 +94,33 @@ class CombatRuntime(Rotation, Vision, CombatInput):
         self._last_break_check = 0.0
         self._break_ready = False
         self._combat_seen = 0.0
+
+    @property
+    def charging(self):
+        return bool(self.held_actions)
+
+    def combat_event(self, name):
+        self.progress.reset()
+        if self.warmup is not None:
+            self.warmup.stats.event(name)
+
+    def basic_recovery(self, char):
+        if self.warmup is not None and self.warmup.stats.active is not None:
+            return self.progress.sample(self, char, self.warmup.stats)
+
+    def liberation_timeout(self, char):
+        if self._open_world and self.warmup is not None:
+            self.pending_liberation = char
+            raise CombatPartyHudUnavailable("Liberation HUD absent after 7s, awaiting exploration cues")
+        self.raise_not_in_combat("Liberation HUD absent after 7s")
+
+    def resolve_liberation(self, active):
+        pending = self.pending_liberation
+        self.pending_liberation = None
+        if pending is active and self.has_cd("liberation", active.index):
+            logger.info("OKWW delayed liberation confirmed by cooldown for %s", active)
+            active.record_liberation_use()
+            self.combat_event("R_recovered")
 
     def next_frame(self, *, reuse_recent=False):
         self._checkpoint()
@@ -217,7 +248,7 @@ class CombatRuntime(Rotation, Vision, CombatInput):
             return
         if fresh:
             self.next_frame()
-        if self._in_slumberland:
+        if self._in_slumberland or (self.warmup is not None and self.charging):
             return
         now = time.monotonic()
         if not self.in_team()[0] and self._last_team and now - self._last_team > 1.5:

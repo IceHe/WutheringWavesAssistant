@@ -56,7 +56,8 @@ class Chisa(BaseChar):
                 retry_forte_at = time.monotonic() + 2
                 self.click()
             elif not self.click_resonance(time_out=0)[0]:
-                self.click()
+                if self.fallback_attack():
+                    break
             self.cycle_sleep()
 
         return self.switch_next_char()

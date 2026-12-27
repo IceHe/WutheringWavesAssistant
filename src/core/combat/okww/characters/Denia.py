@@ -52,7 +52,8 @@ class Denia(BaseChar):
                         return self.switch_next_char()
                 pass
             else:
-                self.click()
+                if self.fallback_attack():
+                    break
             self.cycle_sleep()
 
         self.switch_next_char()

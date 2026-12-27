@@ -56,7 +56,8 @@ class Augusta(BaseChar):
                     self.record_liberation_use()
                     if time_out < 14:
                         return self.switch_next_char()
-            self.click()
+            if self.fallback_attack():
+                return self.switch_next_char()
             self.cycle_sleep()
         self.send_echo_key()
         self.switch_next_char()

@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .characters.BaseChar import BaseChar, SwitchPriority
+from .progress import CombatStats
 from .compat import binarize_for_matching, isolate_dim_text_to_black, isolate_white_text_to_black, text_white_color
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,8 @@ class CombatWarmup:
         self.started = time.monotonic()
         self.completed = False
         self.visited = set()
+        self.stats = CombatStats()
+        self.stats.team["openings"] = 1
 
     @property
     def active(self):
@@ -527,6 +530,7 @@ class Rotation:
                 if not has_intro:
                     current_char.f_break(check_f_on_switch=True)
                 if self.warmup is not None:
+                    self.warmup.stats.event("switch")
                     self.warmup.switched(current_char, switch_to, has_intro and not free_intro, self.chars)
                 self._record_switch_chain(current_char, switch_to, has_intro)
                 current_char.switch_out(con_full=has_intro)

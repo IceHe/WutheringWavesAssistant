@@ -215,6 +215,18 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.assertEqual(self.backend.start.call_count, 2)
         self.assertEqual(self.workflow._okww_recheck_until, 0.0)
 
+    def test_transient_lock_loss_does_not_toggle_lock(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 10)
+        self.poll_okww(locked, 10.25)
+        self.poll_okww(CombatCues(True), 10.5)
+        self.poll_okww(locked, 10.75)
+        self.target_input.click.assert_not_called()
+        self.poll_okww(CombatCues(True), 11)
+        self.poll_okww(CombatCues(True), 11.5)
+        self.target_input.click.assert_called_once()
+        self.backend.stop.assert_not_called()
+
     def test_finisher_between_waves_keeps_worker_and_relocks_immediately(self):
         locked = CombatCues(True, locked=True)
         self.poll_okww(locked, 0.0)
@@ -266,6 +278,20 @@ class ExploreCombatWorkflowTest(unittest.TestCase):
         self.assertEqual(self.backend.start.call_count, 2)
         self.assertIs(self.backend.set_warmup.call_args.args[0], opening)
         self.assertTrue(opening.completed)
+
+    def test_hidden_challenge_result_stops_and_reports_once(self):
+        locked = CombatCues(True, locked=True)
+        self.poll_okww(locked, 10)
+        self.poll_okww(locked, 10.25)
+        self.workflow._challenge_until = 20
+        self.workflow.ctx.ocr_service.query.return_value = OcrResult([
+            TextBox(10, 100, 200, 130, "\u6311\u6218\u7ed3\u675f", 1)])
+        with self.assertLogs("src.core.combat.okww.progress", level="INFO") as logs:
+            self.poll_okww(CombatCues(False), 11)
+            self.workflow._stop_combat()
+        self.backend.stop.assert_called_once_with(join=True)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIsNone(self.workflow._warmup)
 
     def test_challenge_result_clears_wave_and_opening(self):
         self.workflow.ctx.ocr_service.query.return_value = OcrResult([

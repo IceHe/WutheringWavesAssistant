@@ -182,6 +182,17 @@ class BaseChar:
         # Short attack sleeps do not refresh the HUD. Reuse only a just-captured frame.
         self.task.next_frame(reuse_recent=True)
 
+    def fallback_attack(self):
+        """Return True to finish this turn at a safe fallback decision."""
+        recovery = self.task.basic_recovery(self)
+        if recovery == "switch":
+            self.logger.info("No progress with full concerto, requesting switch")
+            return True
+        if recovery == "echo" and self.click_echo():
+            return False
+        self.click()
+        return False
+
     def cycle_sleep(self, duration=0.1):
         to_sleep = duration - (time.time() - self.cycle_start_time)
         self.task.check_f_break()
@@ -519,14 +530,17 @@ class BaseChar:
     def record_resonance_use(self):
         """更新共鸣技能的最后使用时间。"""
         self.last_res = time.time()
+        self.task.combat_event("E")
 
     def record_liberation_use(self):
         """更新共鸣解放的最后使用时间。"""
         self.last_liberation = time.time()
+        self.task.combat_event("R")
 
     def record_echo_use(self):
         """更新声骸技能的最后使用时间。"""
         self.last_echo = time.time()
+        self.task.combat_event("Q")
 
     def click_echo(self, duration=0, sleep_time=0, time_out=1):
         """尝试点击并释放声骸技能。
@@ -646,19 +660,27 @@ class BaseChar:
                                         post_action=self.click_with_interval if send_click else None):
                     self.task.in_liberation = True
                     self.logger.debug(f'not in_team successfully casted liberation')
-                else:
-                    self.task.in_liberation = False
-                    self.logger.warning(f'clicked liberation but no effect')
-                    return False
             else:
                 start = time.time()
                 while not self.has_cd('liberation') and time.time() - start < wait_if_cd_ready:
                     self.send_liberation_key(after_sleep=0.05)
+                    clicked = True
                     if self.task.wait_until(lambda: not self.task.in_team()[0], time_out=0.1):
                         self.task.in_liberation = True
                         self.logger.debug(f'not in_team successfully casted liberation')
-                if not self.task.in_liberation:
+                        break
+            if not self.task.in_liberation:
+                if not clicked:
                     return False
+                if (self.task.in_team()[:2] == (True, self.index)
+                        and self.task.has_cd("liberation", self.index) is True):
+                    self.logger.info("Liberation confirmed by cooldown without hidden HUD")
+                    self.record_liberation_use()
+                    self._liberation_available = False
+                    return True
+                self.task.combat_event("R_missed")
+                self.logger.warning("Liberation unconfirmed after input")
+                return False
         start = time.time()
         last_f_click = 0
         while not self.task.in_team()[0]:
@@ -674,7 +696,9 @@ class BaseChar:
                 last_f_click = now
             if now - start > 7:
                 self.task.in_liberation = False
-                self.task.raise_not_in_combat('too long a liberation, the boss was killed by the liberation')
+                self.task.combat_event("R_unknown")
+                self.task.liberation_timeout(self)
+                return False
             self.task.next_frame()
         duration = time.time() - start
         self.add_freeze_duration(start, duration)

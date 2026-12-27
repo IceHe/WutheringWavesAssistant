@@ -42,7 +42,8 @@ class Qingxiao(BaseChar):
             if heavy == Labels.qingxiao_h2 or (heavy and not confirmed):
                 return
             if not heavy and not self.cast_enhanced_resonance():
-                self.click()
+                if self.fallback_attack():
+                    return
             self.cycle_sleep()
         self.task.next_frame()
         self.try_heavy("rotation-timeout")
@@ -88,6 +89,7 @@ class Qingxiao(BaseChar):
         finally:
             self.task.skip_combat_check = previous
         if confirmed:
+            self.task.combat_event("H2" if is_h2 else "H1")
             self.f_break()
             if is_h2:
                 self.follow_up_liberation()
