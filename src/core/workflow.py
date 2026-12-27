@@ -127,6 +127,8 @@ class TaskSpec:
     # 配置文件
     user_config: Optional[ConfigSnapshot] = None
     ocr_use_gpu: bool = False
+    overseas_launch: Optional[GameLaunch] = None
+    is_overseas: bool = False
 
     @staticmethod
     def create_task_id():

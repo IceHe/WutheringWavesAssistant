@@ -730,30 +730,55 @@ class HomeV2Interface(ScrollArea):
 
     def enableDailyScheduling(self, active_task_names):
         self._active_task_names = active_task_names
-        self._daily_schedule = DailySchedule()
+        self._daily_schedules = (
+            (DailySchedule(), paramConfig.dailyScheduleEnabled, paramConfig.dailyScheduleTime,
+             paramConfig.dailyScheduleLastDate),
+            (DailySchedule(), paramConfig.secondDailyEnabled, paramConfig.secondDailyTime,
+             paramConfig.secondDailyLastDate),
+        )
+        self._daily_start_times = {}
         self._daily_schedule_timer = QTimer(self)
         self._daily_schedule_timer.setInterval(5000)
         self._daily_schedule_timer.timeout.connect(self._pollDailySchedule)
         globalSignal.closeMainWindowSignal.connect(self._daily_schedule_timer.stop)
-        paramConfig.dailyScheduleEnabled.valueChanged.connect(self._configureDailySchedule)
-        paramConfig.dailyScheduleTime.valueChanged.connect(self._configureDailySchedule)
+        for _, enabled, start, _ in self._daily_schedules:
+            enabled.valueChanged.connect(self._configureDailySchedule)
+            start.valueChanged.connect(self._configureDailySchedule)
         self._configureDailySchedule()
 
     def _configureDailySchedule(self):
-        enabled = paramConfig.get(paramConfig.dailyScheduleEnabled)
-        start_time = QTime.fromString(paramConfig.get(paramConfig.dailyScheduleTime), "HH:mm")
-        self._daily_schedule.configure(datetime.now(), start_time.toPython() if enabled else None)
-        if enabled:
+        now = datetime.now()
+        active = False
+        for schedule, enabled, start, _ in self._daily_schedules:
+            start_time = QTime.fromString(paramConfig.get(start), "HH:mm")
+            scheduled = paramConfig.get(enabled) and start_time.isValid()
+            configured_time = start_time.toPython() if scheduled else None
+            # Editing the other slot must not drop a pending run waiting for idle.
+            if self._daily_start_times.get(schedule) != configured_time:
+                schedule.configure(now, configured_time)
+                self._daily_start_times[schedule] = configured_time
+            active = active or scheduled
+        if active:
             self._daily_schedule_timer.start()
         else:
             self._daily_schedule_timer.stop()
 
     def _pollDailySchedule(self):
-        last_date = paramConfig.get(paramConfig.dailyScheduleLastDate) or ""
-        date = self._daily_schedule.poll(datetime.now(), last_date, self._submitScheduledDaily)
-        if date is not None:
-            paramConfig.set(paramConfig.dailyScheduleLastDate, date)
-            logger.info("Processed scheduled daily start for %s", date)
+        now = datetime.now()
+        # Coalesce simultaneous starts, including two overdue slots after system sleep.
+        submitted = None
+
+        def submit_once():
+            nonlocal submitted
+            if submitted is None:
+                submitted = self._submitScheduledDaily()
+            return submitted
+
+        for schedule, _, start, last in self._daily_schedules:
+            date = schedule.poll(now, paramConfig.get(last) or "", submit_once)
+            if date is not None:
+                paramConfig.set(last, date)
+                logger.info("Processed scheduled daily start for %s %s", date, paramConfig.get(start))
 
     def _submitScheduledDaily(self):
         task = self.contentWidget.daily.task

@@ -788,8 +788,9 @@ def object_detection(
             for _ in range(5):
                 ctx.control_service.up(0.1)
                 # ctx.control_service.pick_up(0.001)
-                if ui.snapshot(roi=roiex.dialogue).search(ctx.tr(I18nText.ClaimRewards)):
-                    continue
+                if search_reward and ui.snapshot(roi=roiex.dialogue).search(ctx.tr(I18nText.ClaimRewards)):
+                    ui.pick_up().sleep(0.5)
+                    return True
                 ui.sleep(0.05)
             ui.sleep(0.5)
     return False

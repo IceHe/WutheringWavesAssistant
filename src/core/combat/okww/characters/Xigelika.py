@@ -65,8 +65,8 @@ class Xigelika(BaseChar):
         handled = False
         start = time.time()
         while self.is_forte_full() and self.time_elapsed_accounting_for_freeze(start) < 3:
-            self.heavy_wait_highlight_down()
-            handled = True
+            if self.heavy_wait_highlight_down():
+                handled = True
         return handled
 
     def shorekeeper_auto_dodge(self):

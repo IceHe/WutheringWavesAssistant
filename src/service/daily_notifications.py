@@ -92,15 +92,26 @@ class DailyReporter:
     def __init__(self, game_path):
         self.game_path = game_path
         self.account = "日常任务"
+        self.overseas = False
         self.started = False
         self.run = None
         self.active = True
         self.missing = 0
 
     def handle(self, action, value):
-        if action == "start":
+        if action == "overseas":
+            self.overseas = True
+            self.game_path = value
+            self.started = False
+            self.active = True
+            self.missing = 0
+            self.run = None
+            self.account = "国际服当前账号"
+        elif action == "start":
             self.started = True
             self.account = f"尾号 {value}" if value else "当前账号"
+            if self.overseas:
+                self.account = "国际服当前账号"
             self.active = True
             self.run = None
             self.missing = 0
@@ -114,7 +125,7 @@ class DailyReporter:
         try:
             if hwnd_util.get_ue4_client_crash_hwnd():
                 return "游戏崩溃"
-            if self.started and not hwnd_util.get_hwnd(self.game_path, force=False):
+            if self.started and not hwnd_util.get_hwnd(self.game_path, force=bool(self.game_path)):
                 return "游戏窗口丢失，可能已退出"
         except Exception:
             logger.debug("Game status unavailable", exc_info=True)

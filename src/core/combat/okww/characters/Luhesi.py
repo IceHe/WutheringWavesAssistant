@@ -45,10 +45,14 @@ class Luhesi(BaseChar):
                 self.logger.debug("Detected an elbow strike, attempting to reset.")
                 self.task.wait_until(lambda: not self.detect_elbow_strike(detect_ready),
                                      post_action=lambda: self.continues_right_click(0.05), time_out=1.5)
-            elif self.handle_heavy(res_count) and res_count > 2:
+                continue
+            kick = self.handle_heavy(res_count)
+            if kick is False:
+                continue
+            if kick and res_count > 2:
                 self.lib()
                 return
-            elif try_jump and not self.check_res():
+            if try_jump and not self.check_res():
                 self.task.wait_until(lambda: self.task.find_one('luhesi_kick', threshold=0.7) or\
                                              self.detect_elbow_strike(detect_ready),
                                              post_action=self.send_resonance_key, time_out=1)
@@ -71,15 +75,17 @@ class Luhesi(BaseChar):
 
     def handle_heavy(self, res_count):
         start = time.time()
-        have_kick = False
-        while self.task.find_one('luhesi_kick', threshold=0.7) and time.time() - start < 3:
-            if not have_kick:
-                self.logger.debug('handle special attack')
-            have_kick = True
+        if not self.task.find_one('luhesi_kick', threshold=0.7):
+            return None
+        self.logger.debug('handle special attack')
+        while time.time() - start < 3:
             if res_count < 3:
                 self.f_break()
             self.click(after_sleep=0.1)
-        return have_kick
+            self.task.next_frame()
+            if not self.task.find_one('luhesi_kick', threshold=0.7):
+                return True
+        return False
 
     def check_res(self):
         if not self.task.in_team_and_world():

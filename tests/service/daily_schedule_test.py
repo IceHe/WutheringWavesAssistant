@@ -175,7 +175,8 @@ class DailyScheduleGuiTest(unittest.TestCase):
         self.addCleanup(app.removeTranslator, translator)
 
         items = (paramConfig.dailyScheduleEnabled, paramConfig.dailyScheduleTime,
-                 paramConfig.dailyScheduleLastDate, paramConfig.dailyMultiAccount)
+                 paramConfig.dailyScheduleLastDate, paramConfig.dailyMultiAccount,
+                 paramConfig.secondDailyEnabled, paramConfig.secondDailyTime, paramConfig.secondDailyLastDate)
         for item in items:
             self.addCleanup(paramConfig.set, item, paramConfig.get(item), False)
 
@@ -196,6 +197,10 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.assertEqual(editor.time(), QTime(4, 5))
                 self.assertFalse(editor.isEnabled())
                 self.assertFalse(home._daily_schedule_timer.isActive())
+                second = home.contentWidget.daily.secondDailyCheckBox
+                second_editor = home.contentWidget.daily.secondDailyTimeEdit
+                self.assertFalse(second.isChecked())
+                self.assertFalse(second_editor.isEnabled())
                 checkbox.setChecked(True)
                 editor.setTime(QTime(6, 30))
                 self.assertTrue(home._daily_schedule_timer.isActive())
@@ -210,10 +215,17 @@ class DailyScheduleGuiTest(unittest.TestCase):
                     submitted.assert_not_called()
                     active_tasks.return_value = frozenset()
                     clock.now.return_value = local_time(23, 6, 42)
+                    second.setChecked(True)
+                    second_editor.setTime(QTime(16, 2))
                     home._pollDailySchedule()
                     home._pollDailySchedule()
                     submitted.assert_called_once_with("DailyTask", "START")
                     self.assertIs(home.bottomWidget._submittedTask, home.contentWidget.daily.task)
+                    home.bottomWidget._submittedTask = None
+                    clock.now.return_value = local_time(23, 16, 2)
+                    home._pollDailySchedule()
+                    home._pollDailySchedule()
+                    self.assertEqual(submitted.call_count, 2)
                 finally:
                     globalSignal.executeTaskSignal.disconnect(submitted)
 
@@ -221,10 +233,20 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.assertTrue(saved["ScheduleEnabled"])
                 self.assertEqual(saved["ScheduleTime"], "06:30")
                 self.assertEqual(saved["ScheduleLastDate"], "2026-11-23")
+                self.assertEqual(saved["SecondScheduleLastDate"], "2026-11-23")
                 paramConfig.load(path)
                 reopened = DailyWidget()
                 self.addCleanup(reopened.close)
                 self.assertTrue(reopened.dailyScheduleCheckBox.isChecked())
                 self.assertEqual(reopened.dailyScheduleTimeEdit.time(), QTime(6, 30))
+                self.assertTrue(reopened.secondDailyCheckBox.isChecked())
+                self.assertEqual(reopened.secondDailyTimeEdit.time(), QTime(16, 2))
+                second_editor.setTime(QTime(6, 30))
+                clock.now.return_value = local_time(24, 6, 30)
+                with patch.object(home, "_submitScheduledDaily", return_value=True) as run:
+                    home._pollDailySchedule()
+                    run.assert_called_once()
                 checkbox.setChecked(False)
+                self.assertTrue(home._daily_schedule_timer.isActive())
+                second.setChecked(False)
                 self.assertFalse(home._daily_schedule_timer.isActive())

@@ -381,7 +381,14 @@ class Rotation:
                 prioritized_candidates.append((switch_priority, char))
 
         if not prioritized_candidates:
-            if locked_healers and (not current_char.is_healer or has_intro):
+            # When the DPS forbids re-entry, two healers can otherwise keep
+            # selecting themselves until the entire concerto lockout expires.
+            if locked_healers and current_char.is_healer and not has_intro:
+                if time.time() - current_char.last_switch_in_time < 2.5:
+                    locked_healers = []
+                else:
+                    locked_healers = [char for char in locked_healers if not self._target_has_switch_cd(char)]
+            if locked_healers:
                 target = min(locked_healers, key=lambda char: (
                     char.HEALER_FULL_CON_SWITCH_LOCKOUT
                     - char.time_elapsed_accounting_for_freeze(char.last_full_con_switch_time),

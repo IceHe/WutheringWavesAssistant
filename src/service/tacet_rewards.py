@@ -43,14 +43,14 @@ def _movement_to_waypoint(marker: Box, width: int, height: int, last_direction: 
 
 
 def open_tacet_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) -> bool:
-    return _open_reward_dialog(ctx, ui, TACET_CLAIM_BUTTONS, timeout)
+    return open_reward_dialog(ctx, ui, TACET_CLAIM_BUTTONS, timeout)
 
 
 def open_forgery_reward_dialog(ctx: NodeContext, ui: UIOp, timeout: float = 25.0) -> bool:
-    return _open_reward_dialog(ctx, ui, FORGERY_CLAIM_BUTTONS, timeout)
+    return open_reward_dialog(ctx, ui, FORGERY_CLAIM_BUTTONS, timeout)
 
 
-def _open_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout: float) -> bool:
+def open_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout: float) -> bool:
     """Follow the reward waypoint and leave the full claim dialog in ui's OCR snapshot."""
     logger.info("Searching for the reward using the OKWW waypoint")
     ui.activate()
@@ -64,6 +64,7 @@ def _open_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout:
     stationary_steps = 0
     reversals = 0
     misses = 0
+    recentered = False
     while time.monotonic() < deadline:
         if not ui.is_set():
             raise StopError()
@@ -111,6 +112,14 @@ def _open_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout:
                 and abs(last_progress.x - marker.x) < width * 0.01
                 and abs(last_progress.y - marker.y) < height * 0.01):
             stationary_steps += 1
+            # Off-screen indicators can stay pinned to the side while strafing.
+            # Face the movement direction once and reacquire on a fresh frame.
+            if stationary_steps >= 3 and last_direction in ("left", "right") and not recentered:
+                ui.camera_reset().sleep(0.45)
+                recentered = True
+                last_direction = last_progress = None
+                stationary_steps = reversals = 0
+                continue
             if stationary_steps >= 6:
                 logger.warning("Reward waypoint did not move after six steps")
                 return False

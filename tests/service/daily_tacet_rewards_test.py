@@ -70,6 +70,28 @@ class TacetRewardNavigatorTest(unittest.TestCase):
         self.assertEqual(self.ui.snapshot.call_args, call())
         self.assertEqual(self.ui.search.call_args, call(self.ctx.tr(tacet_rewards.TACET_CLAIM_BUTTONS)))
 
+    def test_challenge_reorients_when_side_marker_is_pinned(self):
+        side = self.frame_with_waypoint(985, 340)
+        self.ui.grap.side_effect = [side] * 4 + [self.frame_with_waypoint(600, 180), self.blank]
+        self.ui.search.side_effect = [False] * 5 + [True, True]
+        buttons = [I18nText.WeeklyConfirm, I18nText.WeeklyExit]
+        with patch.object(daily_workflow, "object_detection") as fallback:
+            self.assertTrue(daily_workflow._open_challenge_rewards(self.ctx, self.ui, buttons, 40))
+        self.ui.camera_reset.assert_called_once()
+        self.control.up.assert_called_once()
+        self.ui.pick_up.assert_called_once()
+        self.ui.search.assert_called_with(self.ctx.tr(buttons))
+        fallback.assert_not_called()
+
+    def test_challenge_uses_detector_in_same_instance_without_double_interaction(self):
+        buttons = [I18nText.SimulationClaim, I18nText.SimulationClaimX2]
+        self.ui.search.side_effect = [False, True]
+        with patch.object(daily_workflow, "open_reward_dialog", return_value=False), patch.object(
+                daily_workflow, "object_detection", return_value=True) as fallback:
+            self.assertTrue(daily_workflow._open_challenge_rewards(self.ctx, self.ui, buttons, 25))
+        fallback.assert_called_once_with(self.ctx, search_reward=True, timeout=15)
+        self.ui.pick_up.assert_not_called()
+
     def test_forgery_follows_marker_and_checks_forgery_buttons(self):
         self.ui.grap.side_effect = [self.frame_with_waypoint(100, 160), self.blank]
         self.ui.search.side_effect = [False, True, True]

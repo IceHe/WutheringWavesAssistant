@@ -88,11 +88,13 @@ class Hiyuki(BaseChar):
 
             if self.is_mouse_forte_full():
                 self.task.click(key="right")
-                self.heavy_click_forte(check_fun=self.is_mouse_forte_full)
-                self.task.wait_until(self.liberation_available, post_action=self.click_with_interval, time_out=self.FIELD_TIME_OUT)
-                if self.click_liberation():
-                    self.logger.debug('hiyuki perform lib1')
-                    return
+                if not self.heavy_click_forte(check_fun=self.is_mouse_forte_full):
+                    self.sleep(0.05)
+                    continue
+                if self.task.wait_until(self.liberation_available, post_action=self.click_with_interval, time_out=0.5):
+                    if self.click_liberation():
+                        self.logger.debug('hiyuki perform lib1')
+                        return
             else:
                 self.click(interval=0.1)
             self.sleep(0.05)
@@ -126,19 +128,22 @@ class Hiyuki(BaseChar):
                 if is_timeout:
                     break
                 self.continues_normal_attack(self.POST_RES_NORMAL_ATTACK_TIME)
-            elif self.lib_heavy_available():
+            elif lib_heavy_avail:
                 if is_timeout:
                     break
-                if self.wait_locked(self.WAIT_LOCK_TIME_OUT):
-                    self.heavy_click_forte(check_fun=self.lib_heavy_available)
+                if not self.wait_locked(self.WAIT_LOCK_TIME_OUT):
+                    continue
+                if not self.heavy_click_forte(check_fun=self.lib_heavy_available):
+                    self.sleep(0.05)
+                    continue
+                self.lib2_count += 1
+                self.logger.debug(f"hiyuki heavy count: {self.lib2_count}")
                 if self.task.wait_until(self.liberation_available, post_action=self.click, time_out=0.5):
                     if self.wait_locked(self.WAIT_LOCK_TIME_OUT) and self.hold_liberation():
                         self.logger.debug('hiyuki perform lib2 (after heavy)')
                         self.lib2_count = 0
                         return True
-                self.lib2_count += 1
                 self.sleep(0.1)
-                self.logger.debug(f"hiyuki heavy  count: {self.lib2_count}")
             elif bool(self.task.find_one('hiyuki_left', threshold=0.5)):
                 self.task.wait_until(lambda: not bool(self.task.find_one('hiyuki_left', threshold=0.5)),
                                      post_action=self.click, time_out=3.0)

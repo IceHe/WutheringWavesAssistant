@@ -106,6 +106,7 @@ class DailyConfig(ConfigBase):
     startGame: bool | None = None
     muteGame: bool | None = None
     unmuteGame: bool | None = None
+    overseasAfterDaily: bool = False
     multiAccount: bool = False
     accountSuffixes: str = ""
     accountDisabledSuffixes: list[str] = Field(default_factory=list)

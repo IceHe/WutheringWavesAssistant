@@ -504,6 +504,13 @@ class BaseChar:
         self._echo_available = False
         self.task.send_key(self.get_echo_key(), interval=interval, down_time=down_time, after_sleep=after_sleep)
 
+    def heavy_click_forte_with_retry(self):
+        if self.heavy_click_forte(self.is_mouse_forte_full):
+            return True
+        if self.task.wait_until(self.is_mouse_forte_full, time_out=0.2):
+            return bool(self.heavy_click_forte(self.is_mouse_forte_full))
+        return False
+
     def heavy_click_forte(self, check_fun=None):
         """ 如果回路可用, 重击点击回路直到不可用
         """
@@ -511,8 +518,10 @@ class BaseChar:
             check_fun = self.is_forte_full
         if check_fun():
             self.task.mouse_down()
-            success = self.task.wait_until(lambda: not check_fun(), time_out=2)
-            self.task.mouse_up()
+            try:
+                success = self.task.wait_until(lambda: not check_fun(), time_out=2)
+            finally:
+                self.task.mouse_up()
             self.sleep(0.05)
             return success
 

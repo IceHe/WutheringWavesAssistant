@@ -14,7 +14,7 @@ from src.core.message import MsgTaskStatus, MsgType
 from src.core.pages import OcrQuery, OcrResult
 from src.core.runtime import RuntimeConfig
 from src.core.task import TaskFSM
-from src.core.workflow import NodeContext, TaskSpec
+from src.core.workflow import GameLaunch, NodeContext, TaskSpec
 from src.service.daily_workflow import endNode
 from src.service.saved_accounts import SavedAccountLoginTimeout, SavedAccountSwitcher, _AccountPanel, _suffix
 
@@ -368,6 +368,53 @@ class DailyAccountRotationTest(unittest.TestCase):
             call(MsgType.TASK_STATUS, status=MsgTaskStatus.RUNNING),
             call(MsgType.TASK_STATUS, status=MsgTaskStatus.SUCCESS),
         ])
+
+    def test_international_client_runs_once_after_domestic_accounts_even_if_one_failed(self):
+        config = {"Daily": {"MultiAccount": True, "AccountSuffixes": "1001,1002",
+                            "OverseasAfterDaily": True, "StartGame": True}}
+        spec = TaskSpec(user_config=config, game_launch=GameLaunch("domestic", []),
+                        overseas_launch=GameLaunch("international", []))
+        clients = []
+
+        def init(event, current, ipc, **kwargs):
+            ctx = NodeContext(ipc=ipc, spec=current)
+            ctx.runtime.stop_event = event
+            ctx.runtime.send = Mock()
+            ctx.runtime.cfg = RuntimeConfig(config)
+            ctx._container = Mock()
+            clients.append(ctx)
+            return ctx, ctx._container
+
+        with (patch.object(tasks, "task_init", side_effect=init),
+              patch.object(tasks, "create_parent_monitor"),
+              patch.object(tasks, "create_mouse_reset_monitor"),
+              patch.object(tasks, "PrepareTask") as prepare,
+              patch.object(tasks.keymouse_util, "get_mouse_position", return_value=(0, 0)),
+              patch.object(tasks, "_run_daily_accounts", return_value=False) as domestic,
+              patch.object(tasks, "_report_daily_result") as report):
+            tasks.daily_task(self.stop_event, spec, self.ctx.ipc)
+        self.assertEqual([c.args[1].game_launch.executable for c in prepare.call_args_list],
+                         ["domestic", "international"])
+        domestic.assert_called_once_with(clients[0], ("1001", "1002"), configured_suffixes=("1001", "1002"))
+        self.assertFalse(clients[1].runtime.cfg.daily.multiAccount)
+        self.create_workflow.assert_called_once_with(clients[1])
+        self.create_workflow.return_value.execute.assert_called_once()
+        report.assert_called_once_with(clients[0], False)
+
+    def test_missing_overseas_installation_never_reuses_domestic_window(self):
+        spec = TaskSpec(user_config={"Daily": {"OverseasAfterDaily": True}},
+                        game_launch=GameLaunch("domestic", []), overseas_launch=GameLaunch(None, []))
+        self.ctx.runtime.cfg = RuntimeConfig(spec.user_config)
+        with (patch.object(tasks, "task_init", return_value=(self.ctx, Mock())) as init,
+              patch.object(tasks, "create_parent_monitor"),
+              patch.object(tasks, "create_mouse_reset_monitor"),
+              patch.object(tasks, "_run_daily_client", return_value=True) as run,
+              patch.object(tasks, "_report_daily_result") as report,
+              self.assertLogs("src.core.tasks", "ERROR")):
+            tasks.daily_task(self.stop_event, spec, self.ctx.ipc)
+        init.assert_called_once()
+        run.assert_called_once()
+        report.assert_called_once_with(self.ctx, False)
 
     def test_no_enabled_accounts_fails_before_launching_or_running_dailies(self):
         spec = TaskSpec(user_config=Config.from_dict({"Daily": {

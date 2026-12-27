@@ -17,7 +17,7 @@ from src.core.message import ProcessBridge, MessageBus, MsgSource
 from src.core.runtime import RuntimeConfig, ResourceQuality
 from src.core.tasks import EchoMergeProcessTask
 from src.core.workflow import TaskSpec, IPCManager, GameLaunch
-from src.util import hwnd_util, file_util
+from src.util import hwnd_util, file_util, winreg_util
 from src.service.daily_notifications import DailyReporter
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,11 @@ class TaskMonitor:
         # 参数快照
         self.rt_cfg = RuntimeConfig(Config.load_user_config())
 
-        self.game_launch = self.get_game_launch()
+        if "DailyTask" in running_tasks and self.rt_cfg.daily.overseasAfterDaily:
+            self.game_launch = self.get_game_launch(overseas=False)
+            running_tasks["DailyTask"][2].overseas_launch = self.get_game_launch(overseas=True)
+        else:
+            self.game_launch = self.get_game_launch()
         self.game_path = self.game_launch.executable
         logger.info("Path: %s", self.game_path)
 
@@ -390,10 +394,12 @@ class TaskMonitor:
     #             hwnd = hwnds[0]
     #     return hwnd_util.get_exe_path_from_hwnd(hwnd)
 
-    def get_game_launch(self):
-        hwnds = hwnd_util.get_hwnds()
+    def get_game_launch(self, *, overseas=None):
+        # A running window from the other installation must never replace a pinned client.
+        hwnds = hwnd_util.get_hwnds() if overseas is None else []
         if not hwnds:  # 没有运行中的游戏，则按配置来
-            executable = self.rt_cfg.game.gamePath
+            executable = (self.rt_cfg.game.gamePath if overseas is None
+                          else winreg_util.get_install_path(overseas=overseas))
             if executable is None:
                 return GameLaunch(None, [])
             game_path = str(executable)

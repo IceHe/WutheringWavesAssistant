@@ -373,6 +373,23 @@ class PostMessageInputTest(unittest.TestCase):
 
 
 class RotationRecoveryTest(unittest.TestCase):
+    def test_healer_can_leave_when_dps_blocks_reentry_and_other_healer_is_locked(self):
+        runtime = runtime_for(replay())
+        runtime.hints = ("Phrolova", "Cantarella", "ShoreKeeper")
+        runtime.find_best_match_in_box = Mock(return_value=None)
+        main, other, healer = runtime.chars = [runtime._identify_slot(i) for i in range(3)]
+        runtime.is_slot_alive = Mock(return_value=True)
+        with patch("time.time", return_value=100):
+            main.last_liberation = 95
+            other.last_full_con_switch_time = 97
+            other.last_switch_time = 97
+            healer.last_switch_in_time = 99
+            self.assertIs(runtime._choose_switch_target(healer, False), healer)
+            healer.last_switch_in_time = 97
+            self.assertIs(runtime._choose_switch_target(healer, False), other)
+            runtime.is_slot_alive = lambda index: index != other.index
+            self.assertIs(runtime._choose_switch_target(healer, False), healer)
+
     def test_unbuffed_supports_return_to_main_after_one_handoff(self):
         runtime = runtime_for(replay())
         runtime.hints = ("Aemeath", "Anna", "ShoreKeeper")

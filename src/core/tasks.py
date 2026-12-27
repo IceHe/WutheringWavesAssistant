@@ -4,7 +4,7 @@ import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from multiprocessing import Process
 from pathlib import Path
@@ -638,13 +638,13 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
 
 
 def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
+    ctx = None
     try:
-
         ctx, container = task_init(event, spec, ipc, source=MsgSource.DAILY_TASK, **kwargs)
         logger.info(f"每日任务开始运行, task_id: {spec.task_id}")
         ctx.runtime.send(MsgType.TASK_STATUS, status=MsgTaskStatus.RUNNING)
         cfg = ctx.runtime.cfg.daily
-        suffixes = ()
+        suffixes = configured_suffixes = ()
         if cfg.multiAccount:
             try:
                 configured_suffixes = parse_daily_account_suffixes(cfg.accountSuffixes)
@@ -677,81 +677,106 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                 _report_daily_result(ctx, False)
                 return
 
-        pre_task = PrepareTask(event, spec, ipc, **kwargs)
-        # 启动游戏
-        if cfg.startGame:
-            try:
-                ready = pre_task.start_game() and ctx.window_service.refresh()
-            except StopError:
-                logger.info("Daily task stopped during game startup")
-                return
-            except Exception:
-                logger.exception("Error while preparing the game window for dailies")
-                ready = False
-            if not ready:
-                notify(ipc, "finish", "游戏启动失败")
-                logger.error("Daily task could not connect to the game client window")
-                _report_daily_result(ctx, False)
-                return
-
-        # 静音游戏
-        if ctx.runtime.cfg.daily.muteGame:
-            pre_task.mute_game(mute=True)
-        # 1. 先获取当前鼠标位置
-        original_x, original_y = keymouse_util.get_mouse_position()
-
-        ctx.control_service.activate()
-
-        if spec.gui_win_id is not None:
-            # 3. 取消游戏窗口的置顶状态
-            hwnd_util.set_window_not_topmost(ctx.window_service.window)
-            # 2. 释放鼠标限制（如果有）
-            keymouse_util.set_mouse_unlocked()
-            # 4. 移动窗口
-            hwnd_util.set_window_below_another(ctx.window_service.window, spec.gui_win_id)
-            # 5. 将鼠标移回原位
-            keymouse_util.set_mouse_position(original_x, original_y)
-
-        time.sleep(0.2)
-        logger.debug(spec.game_launch.executable if spec.game_launch else None)
         create_parent_monitor(event, spec.leader_pid)
         create_mouse_reset_monitor(event, spec, ipc, **kwargs)
-
-        try:
-            if suffixes:
-                _report_daily_result(ctx, _run_daily_accounts(ctx, suffixes, configured_suffixes=configured_suffixes))
+        dual = cfg.overseasAfterDaily
+        if dual and (not spec.game_launch or not spec.game_launch.executable or not spec.overseas_launch):
+            logger.error("Dual-client dailies require a registered domestic installation")
+            _report_daily_result(ctx, False)
+            return
+        succeeded = _run_daily_client(ctx, suffixes, configured_suffixes, **kwargs)
+        if dual:
+            if not event.is_set():
+                raise StopError()
+            if not suffixes:
+                notify(ipc, "finish", "日常完成" if succeeded else "日常失败")
+            overseas = spec.overseas_launch
+            notify(ipc, "overseas", overseas.executable)
+            if not overseas.executable or Path(overseas.executable) == Path(spec.game_launch.executable):
+                logger.error("No distinct international game installation found")
+                succeeded = False
             else:
-                from src.service.daily_workflow import DailyWorkflow
-
-                _begin_daily_run(ctx)
-                workflow = DailyWorkflow(ctx)
-                workflow.embedding = True
-                _report_daily_result(ctx, workflow.execute())
-
-        except AccountLoggedInElsewhere:
-            notify(ipc, "finish", "被顶号，日常中断")
-            _report_daily_result(ctx, False)
-        except (KeyboardInterrupt, StopError):
-            logger.info("Daily task stopped")
-            notify(ipc, "finish", "日常已停止")
-        except Exception as e:
-            logger.exception(e)
-            notify(ipc, "finish", "日常异常")
-            _report_daily_result(ctx, False)
-        finally:
-            logger.info(f"每日任务结束, task_id: {spec.task_id}")
-            release_press_key(ctx)
-
-            try:
-                # 取消游戏静音
-                if ctx.runtime.cfg.daily.unmuteGame:
-                    pre_task.mute_game(mute=False)
-            except Exception:
-                pass
-
+                logger.info("Starting international dailies with the current account: %s", overseas.executable)
+                overseas_spec = replace(spec, game_launch=overseas, overseas_launch=None, is_overseas=True)
+                overseas_ctx, _ = task_init(event, overseas_spec, ipc, is_thread=True, source=MsgSource.DAILY_TASK)
+                overseas_ctx.runtime.cfg.daily.multiAccount = False
+                overseas_ok = _run_daily_client(overseas_ctx, (), (), **kwargs)
+                notify(ipc, "finish", "日常完成" if overseas_ok else "日常失败")
+                succeeded = succeeded and overseas_ok
+        _report_daily_result(ctx, succeeded)
+    except AccountLoggedInElsewhere:
+        notify(ipc, "finish", "被顶号，日常中断")
+        _report_daily_result(ctx, False)
+    except (KeyboardInterrupt, StopError):
+        logger.info("Daily task stopped")
+        notify(ipc, "finish", "日常已停止")
     except Exception as e:
         logger.exception(e)
         notify(ipc, "finish", "日常异常")
+        if ctx is not None:
+            _report_daily_result(ctx, False)
+
+
+def _run_daily_client(ctx, suffixes, configured_suffixes, **kwargs):
+    spec = ctx.spec
+    event = ctx.runtime.stop_event
+    ipc = ctx.ipc
+    cfg = ctx.runtime.cfg.daily
+    pre_task = PrepareTask(event, spec, ipc, **kwargs)
+    # 启动游戏
+    if cfg.startGame:
+        try:
+            ready = pre_task.start_game() and ctx.window_service.refresh()
+        except StopError:
+            raise
+        except Exception:
+            logger.exception("Error while preparing the game window for dailies")
+            ready = False
+        if not ready:
+            notify(ipc, "finish", "游戏启动失败")
+            logger.error("Daily task could not connect to the game client window")
+            return False
+
+    # 静音游戏
+    if ctx.runtime.cfg.daily.muteGame:
+        pre_task.mute_game(mute=True)
+    # 1. 先获取当前鼠标位置
+    original_x, original_y = keymouse_util.get_mouse_position()
+
+    ctx.control_service.activate()
+
+    if spec.gui_win_id is not None:
+        # 3. 取消游戏窗口的置顶状态
+        hwnd_util.set_window_not_topmost(ctx.window_service.window)
+        # 2. 释放鼠标限制（如果有）
+        keymouse_util.set_mouse_unlocked()
+        # 4. 移动窗口
+        hwnd_util.set_window_below_another(ctx.window_service.window, spec.gui_win_id)
+        # 5. 将鼠标移回原位
+        keymouse_util.set_mouse_position(original_x, original_y)
+
+    time.sleep(0.2)
+    logger.debug(spec.game_launch.executable if spec.game_launch else None)
+
+    try:
+        if suffixes:
+            return _run_daily_accounts(ctx, suffixes, configured_suffixes=configured_suffixes)
+        from src.service.daily_workflow import DailyWorkflow
+
+        _begin_daily_run(ctx)
+        workflow = DailyWorkflow(ctx)
+        workflow.embedding = True
+        return workflow.execute()
+    finally:
+        logger.info(f"每日任务结束, task_id: {spec.task_id}")
+        release_press_key(ctx)
+
+        try:
+            # 取消游戏静音
+            if ctx.runtime.cfg.daily.unmuteGame:
+                pre_task.mute_game(mute=False)
+        except Exception:
+            pass
 
 
 def boss_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):

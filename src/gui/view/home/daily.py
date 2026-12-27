@@ -23,7 +23,7 @@ from qfluentwidgets.common.style_sheet import addStyleSheet
 from src.core.i18n import I18nText
 from src.core.resonator import Resonator
 from src.core.resource import Resource, Icon as ResourceIcon
-from src.gui.common.config import DEFAULT_DAILY_SCHEDULE_TIME, paramConfig
+from src.gui.common.config import DEFAULT_DAILY_SCHEDULE_TIME, DEFAULT_SECOND_DAILY_TIME, paramConfig
 from src.gui.common.globals import globalParam, globalSignal
 from src.gui.common.style_sheet import StyleSheet
 from src.gui.common.task import TaskId, BaseTask, ValidationResult
@@ -2221,6 +2221,8 @@ class DailyWidget(MyScrollArea):
         self.pioneerPodcastComboBox = ComboBox(self.container)
         self.pioneerPodcastComboBox.addItem(self.tr("Auto"), userData="Auto")
 
+        self.overseasAfterDaily = CheckBox(self.tr("国服日常后运行国际服"), self.container)
+        self.overseasAfterDaily.setToolTip(self.tr("国际服使用当前登录账号和通用日常设置"))
         self.startGameCheckBox = CheckBox(self.tr("Start Game"), self.container)
         self.startGameCheckBox.installEventFilter(ToolTipFilter(self.startGameCheckBox))
         self.startGameCheckBox.setToolTip(self.tr("The game path can be adjusted in the settings"))
@@ -2238,6 +2240,12 @@ class DailyWidget(MyScrollArea):
         self.dailyScheduleTimeEdit.setDisplayFormat("HH:mm")
         self.dailyScheduleTimeEdit.setKeyboardTracking(False)
         self.dailyScheduleTimeEdit.setAccessibleName(self.tr("Scheduled start time"))
+        self.secondDailyCheckBox = CheckBox(self.tr("Scheduled daily start") + " 2", self.container)
+        self.secondDailyCheckBox.setToolTip(self.dailyScheduleCheckBox.toolTip())
+        self.secondDailyTimeEdit = TimeEdit(self.container)
+        self.secondDailyTimeEdit.setDisplayFormat("HH:mm")
+        self.secondDailyTimeEdit.setKeyboardTracking(False)
+        self.secondDailyTimeEdit.setAccessibleName(self.tr("Scheduled start time") + " 2")
 
         # 培养目标
         self.focusWeeklyChallenge = FocusWidget(self.container)
@@ -2474,6 +2482,9 @@ class DailyWidget(MyScrollArea):
         self.gridLayout.addWidget(self.startGameCheckBox, row, 1)
 
         row += 1
+        self.gridLayout.addWidget(self.overseasAfterDaily, row, 1, 1, 2)
+
+        row += 1
         self.gridLayout.addWidget(self.muteGameCheckBox, row, 1)
 
         row += 1
@@ -2482,6 +2493,10 @@ class DailyWidget(MyScrollArea):
         row += 1
         self.gridLayout.addWidget(self.dailyScheduleCheckBox, row, 1)
         self.gridLayout.addWidget(self.dailyScheduleTimeEdit, row, 2, Qt.AlignLeft)
+
+        row += 1
+        self.gridLayout.addWidget(self.secondDailyCheckBox, row, 1)
+        self.gridLayout.addWidget(self.secondDailyTimeEdit, row, 2, Qt.AlignLeft)
 
         row += 1
         self.gridLayout.addLayout(self.contentBottomLayout, row, 0, 1, 2)
@@ -2525,6 +2540,8 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.mailOpen, checked))
         self.pioneerPodcastCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.pioneerPodcastOpen, checked))
+        self.overseasAfterDaily.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.overseasAfterDaily, checked))
         self.startGameCheckBox.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.startGame, checked))
         self.muteGameCheckBox.toggled.connect(
@@ -2536,6 +2553,11 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.dailyScheduleEnabled, checked))
         self.dailyScheduleTimeEdit.timeChanged.connect(
             lambda time: paramConfig.set(paramConfig.dailyScheduleTime, time.toString("HH:mm")))
+        self.secondDailyCheckBox.toggled.connect(self.secondDailyTimeEdit.setEnabled)
+        self.secondDailyCheckBox.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.secondDailyEnabled, checked))
+        self.secondDailyTimeEdit.timeChanged.connect(
+            lambda time: paramConfig.set(paramConfig.secondDailyTime, time.toString("HH:mm")))
 
         self.weeklyChallengeComboBox.currentIndexChanged.connect(
             lambda _: paramConfig.set(paramConfig.weeklyChallenge, self.weeklyChallengeComboBox.currentData()))
@@ -2590,6 +2612,7 @@ class DailyWidget(MyScrollArea):
         self.skipPhantasmaDreamlandCheckBox.setChecked(paramConfig.get(paramConfig.skipPhantasmaDreamland))
         self.mailCheckBox.setChecked(paramConfig.get(paramConfig.mailOpen))
         self.pioneerPodcastCheckBox.setChecked(paramConfig.get(paramConfig.pioneerPodcastOpen))
+        self.overseasAfterDaily.setChecked(paramConfig.get(paramConfig.overseasAfterDaily))
         self.startGameCheckBox.setChecked(paramConfig.get(paramConfig.startGame))
         self.muteGameCheckBox.setChecked(paramConfig.get(paramConfig.muteGame))
         self.unmuteGameCheckBox.setChecked(paramConfig.get(paramConfig.unmuteGame))
@@ -2597,6 +2620,10 @@ class DailyWidget(MyScrollArea):
         scheduled = paramConfig.get(paramConfig.dailyScheduleEnabled)
         self.dailyScheduleCheckBox.setChecked(scheduled)
         self.dailyScheduleTimeEdit.setEnabled(scheduled)
+        self.secondDailyTimeEdit.setTime(QTime.fromString(paramConfig.get(paramConfig.secondDailyTime), "HH:mm"))
+        second_enabled = paramConfig.get(paramConfig.secondDailyEnabled)
+        self.secondDailyCheckBox.setChecked(second_enabled)
+        self.secondDailyTimeEdit.setEnabled(second_enabled)
         self.multiAccountCheckBox.setChecked(paramConfig.get(paramConfig.dailyMultiAccount))
         self.dailyAccountRows.restore(paramConfig.get(paramConfig.dailyAccountSuffixes),
                                       paramConfig.get(paramConfig.dailyAccountTacetSuppression),
@@ -2727,11 +2754,14 @@ class DailyWidget(MyScrollArea):
         self.pioneerPodcastComboBox.setCurrentIndex(0)
         self.pioneerPodcastCheckBox.setChecked(False)
 
+        self.overseasAfterDaily.setChecked(False)
         self.startGameCheckBox.setChecked(True)
         self.muteGameCheckBox.setChecked(False)
         self.unmuteGameCheckBox.setChecked(False)
 
         self.focusResonatorComboBox.setCurrentModelIndex(self.focusResonatorNodes["Not selected"])
+        self.secondDailyCheckBox.setChecked(False)
+        self.secondDailyTimeEdit.setTime(QTime.fromString(DEFAULT_SECOND_DAILY_TIME, "HH:mm"))
         self.dailyScheduleCheckBox.setChecked(False)
         self.dailyScheduleTimeEdit.setTime(QTime.fromString(DEFAULT_DAILY_SCHEDULE_TIME, "HH:mm"))
         self.multiAccountCheckBox.setChecked(False)

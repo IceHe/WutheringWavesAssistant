@@ -38,7 +38,7 @@ class Phrolova(BaseChar):
             return self.switch_next_char()
         if self.heavy_and_liber():
             return self.switch_next_char()
-        if self.resonance_available() or self.res_ready:
+        if not self.is_mouse_forte_full() and (self.resonance_available() or self.res_ready):
             self.continues_normal_attack(0.1)
             self.click_resonance()
             self.continues_normal_attack(0.1)
@@ -58,6 +58,10 @@ class Phrolova(BaseChar):
                 self.shorekeeper_auto_dodge()
             if self.heavy_and_liber():
                 return self.switch_next_char()
+            if self.is_mouse_forte_full():
+                self.check_combat()
+                self.task.next_frame()
+                continue
             if self.resonance_available() and 1 < time.time() - start:
                 if perform_under_outro:
                     self.continues_normal_attack(0.3)
@@ -93,10 +97,10 @@ class Phrolova(BaseChar):
         return super().resonance_available()
 
     def heavy_and_liber(self):
-        if self.heavy_click_forte(check_fun=self.is_mouse_forte_full):
+        if self.is_mouse_forte_full() and self.heavy_click_forte_with_retry():
             self.logger.debug('Phrolova heavy_click_forte')
-            self.task.wait_until(lambda: self.click_liberation(wait_if_cd_ready=0), time_out=3)
-            return True
+            return bool(self.task.wait_until(lambda: self.click_liberation(wait_if_cd_ready=0), time_out=3))
+        return False
 
     def shorekeeper_auto_dodge(self):
         from .ShoreKeeper import ShoreKeeper

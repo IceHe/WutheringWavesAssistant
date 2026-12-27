@@ -27,7 +27,7 @@ from src.service.common_workflow import (
 )
 from src.service.daily_stats import Recorder, record
 from src.service.tacet_rewards import (FORGERY_CLAIM_BUTTONS, TACET_CLAIM_BUTTONS, claim_tacet_double_reward,
-                                       open_forgery_reward_dialog, open_tacet_reward_dialog)
+                                       open_forgery_reward_dialog, open_reward_dialog, open_tacet_reward_dialog)
 from src.util import img_util
 from src.util.img_sift_util import SIFTFeatureMatcher
 from src.util.img_tile_util import TileGrid
@@ -980,21 +980,29 @@ def _open_forgery_rewards(ctx: NodeContext, ui: UIOp, suffix: str | None) -> boo
         logger.info("Account %s: forgery reward dialog opened via OKWW waypoint", suffix)
         return True
 
-    claim_text = ctx.tr(FORGERY_CLAIM_BUTTONS)
+    logger.warning("Account %s: switching to object detection for forgery rewards", suffix)
+    return _detect_reward_dialog(ctx, ui, FORGERY_CLAIM_BUTTONS, timeout=25)
+
+
+def _detect_reward_dialog(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout: float) -> bool:
+    claim_text = ctx.tr(buttons)
     if ui.snapshot().search(claim_text):
         return True
-    logger.warning("Account %s: switching to object detection for forgery rewards", suffix)
-    found = object_detection(ctx, search_reward=True, timeout=25)
+    found = object_detection(ctx, search_reward=True, timeout=timeout)
+    # The detector can interact with the prompt itself. Check before pressing F again.
     if ui.snapshot().search(claim_text):
         return True
     if not found:
-        logger.warning("Account %s: forgery reward point not found", suffix)
         return False
-    if ui.pick_up(2, 0.2).sleep(0.3).wait().until(lambda: ui.snapshot().search(claim_text)):
-        logger.info("Account %s: forgery reward dialog opened via object detection", suffix)
+    return bool(ui.pick_up(2, 0.2).sleep(0.3).wait().until(lambda: ui.snapshot().search(claim_text)))
+
+
+def _open_challenge_rewards(ctx: NodeContext, ui: UIOp, buttons: list[str], timeout: float) -> bool:
+    waypoint_timeout = min(15, timeout * 0.4)
+    if open_reward_dialog(ctx, ui, buttons, timeout=waypoint_timeout):
         return True
-    logger.warning("Account %s: forgery reward interaction failed", suffix)
-    return False
+    logger.info("Trying object detection in the cleared instance")
+    return _detect_reward_dialog(ctx, ui, buttons, timeout - waypoint_timeout)
 
 
 @node(NodeName.doForgeryChallenge)
@@ -1605,18 +1613,10 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.info("Challenge Complete")
 
                     # 寻找领取奖励交互点
-                    if not object_detection(ctx, search_reward=True, timeout=25):
-                        ui.esc()
-                        if ui.sleep(0.3).wait().until(
-                                lambda: ui.snapshot()
-                                        and _close_blitz_mode(ui)
-                                        and ui.click_text(ctx.tr(I18nText.SimulationRestart), delay=0.3, times=2, interval=0.3)):
-                            continue
-                        return _fail()
-
-                    # 领取奖励
-                    if not ui.pick_up(2, 0.2).sleep(0.3).wait().until(
-                            lambda: ui.snapshot().search(ctx.tr(I18nText.SimulationClaim))):
+                    reward_buttons = [I18nText.SimulationClaim, I18nText.SimulationClaimX2]
+                    if not _open_challenge_rewards(ctx, ui, reward_buttons, timeout=25):
+                        logger.warning("Reward dialog not found after clearing %s; stopping this challenge", dungeon_name.raw)
+                        fsm.fail()
                         return _fail()
 
                 # 获取体力值
@@ -1875,18 +1875,10 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.info("Challenge Complete")
 
                     # 寻找领取奖励交互点
-                    if not object_detection(ctx, search_reward=True, timeout=40):
-                        if ui.esc().sleep(0.5).wait().until(
-                                lambda: ui.snapshot().search(ctx.tr([I18nText.WeeklyRestart, I18nText.WeeklyExit]))):
-                            _close_blitz_mode(ui)
-                            if ui.click_text(ctx.tr(I18nText.WeeklyRestart), delay=0.4, times=2, interval=0.2):
-                                continue
-                            ui.click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2)
-                        return _fail()
-
-                    # 领取奖励
-                    if not ui.pick_up(2, 0.2).sleep(0.5).wait().until(
-                            lambda: ui.snapshot().search(notice_keywords)):
+                    reward_buttons = [I18nText.WeeklyConfirm, I18nText.WeeklyExit]
+                    if not _open_challenge_rewards(ctx, ui, reward_buttons, timeout=40):
+                        logger.warning("Reward dialog not found after clearing %s; stopping this challenge", dungeon_name.raw)
+                        fsm.fail()
                         return _fail()
 
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
@@ -2524,18 +2516,10 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.info("Challenge Complete")
 
                     # 寻找领取奖励交互点
-                    if not object_detection(ctx, search_reward=True, timeout=40):
-                        if ui.esc().sleep(0.5).wait().until(
-                                lambda: ui.snapshot().search(ctx.tr([I18nText.WeeklyRestart, I18nText.WeeklyExit]))):
-                            _close_blitz_mode(ui)
-                            if ui.click_text(ctx.tr(I18nText.WeeklyRestart), delay=0.4, times=2, interval=0.2):
-                                continue
-                            ui.click_text(ctx.tr(I18nText.WeeklyExit), delay=0.4, times=2, interval=0.2)
-                        return _fail()
-
-                    # 领取奖励
-                    if not ui.pick_up(2, 0.2).sleep(0.5).wait().until(
-                            lambda: ui.snapshot().search(notice_keywords)):
+                    reward_buttons = [I18nText.WeeklyConfirm, I18nText.WeeklyExit]
+                    if not _open_challenge_rewards(ctx, ui, reward_buttons, timeout=40):
+                        logger.warning("Reward dialog not found after clearing %s; stopping this challenge", dungeon_name.raw)
+                        fsm.fail()
                         return _fail()
 
                 # 此处仅打印日志用，打印剩余次数

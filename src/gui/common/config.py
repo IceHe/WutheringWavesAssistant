@@ -23,6 +23,7 @@ from src.gui.common.globals import globalSignal
 logger = logging.getLogger(__name__)
 
 DEFAULT_DAILY_SCHEDULE_TIME = "04:05"
+DEFAULT_SECOND_DAILY_TIME = "16:05"
 
 
 class Language(Enum):
@@ -211,8 +212,12 @@ class ParamConfig(QConfig):
     dailyScheduleEnabled = ConfigItem("Daily", "ScheduleEnabled", False, BoolValidator())
     dailyScheduleTime = ConfigItem("Daily", "ScheduleTime", DEFAULT_DAILY_SCHEDULE_TIME, DailyScheduleTimeValidator())
     dailyScheduleLastDate = ConfigItem("Daily", "ScheduleLastDate", "")
+    secondDailyEnabled = ConfigItem("Daily", "SecondScheduleEnabled", False, BoolValidator())
+    secondDailyTime = ConfigItem("Daily", "SecondScheduleTime", DEFAULT_SECOND_DAILY_TIME, DailyScheduleTimeValidator())
+    secondDailyLastDate = ConfigItem("Daily", "SecondScheduleLastDate", "")
     # 培养目标
     focusResonator = ConfigItem("Daily", "FocusResonator", None)
+    overseasAfterDaily = ConfigItem("Daily", "OverseasAfterDaily", False, BoolValidator())
     dailyMultiAccount = ConfigItem("Daily", "MultiAccount", False, BoolValidator())
     dailyAccountSuffixes = ConfigItem("Daily", "AccountSuffixes", "")
     dailyAccountDisabledSuffixes = ConfigItem("Daily", "AccountDisabledSuffixes", [])

@@ -43,8 +43,8 @@ class Changli(BaseChar):
         if forte == 4 or self.is_mouse_forte_full():
             if self.flying():
                 self.heavy_attack()
-            self.heavy_click_forte(check_fun=self.is_mouse_forte_full)
-            self.check_f_on_switch = False
+            if self.heavy_click_forte_with_retry():
+                self.check_f_on_switch = False
             self.check_combat()
             return self.switch_next_char()
         if not (forte >= 3 and self.resonance_available()) and self.liberation_available():
@@ -77,15 +77,19 @@ class Changli(BaseChar):
                 self.check_combat()
                 self.task.next_frame()
             if self.is_mouse_forte_full():
-                self.heavy_click_forte(check_fun=self.is_mouse_forte_full)
+                if not self.heavy_click_forte_with_retry():
+                    return
                 self.sleep(1)
         elif forte >= 4 or self.is_mouse_forte_full():
             if self.flying():
                 self.heavy_attack()
-            self.heavy_click_forte(check_fun=self.is_mouse_forte_full)
+            if not self.heavy_click_forte_with_retry():
+                return
             forte = 0
             self.sleep(1)
-        if self.liberation_available() and self.liberation_and_heavy():
+        if self.liberation_available():
+            if not self.liberation_and_heavy():
+                return
             self.sleep(0.6)
             forte = 0
         if forte < 3 and self.flick_resonance(send_click=False):
@@ -153,13 +157,16 @@ class Changli(BaseChar):
         duration = time.time() - start
         self.add_freeze_duration(start, duration)
         self.task.in_liberation = False
+        consumed = False
         if clicked:
             self.logger.info(f'click_liberation end {duration}')
             self.task.wait_until(lambda: self.task.in_team()[0] and self.is_mouse_forte_full(), time_out=0.6)
-            self.task.wait_until(lambda: self.task.in_team()[0] and not self.is_mouse_forte_full(), time_out=0.6)
+            if hold:
+                consumed = self.task.wait_until(lambda: self.task.in_team()[0] and not self.is_mouse_forte_full(),
+                                                time_out=0.6)
         self.task.mouse_up()
         self.check_combat()
-        return clicked
+        return clicked and (consumed or self.heavy_click_forte_with_retry())
 
     def flick_resonance(self, time_out=0.2, send_click=True):
         if send_click and self.resonance_available():

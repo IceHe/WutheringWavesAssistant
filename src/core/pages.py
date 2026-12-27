@@ -1086,6 +1086,10 @@ class GlobalPage:
                         handles = [handles]
 
                     for handle in handles:
+                        spec = self.ctx.spec
+                        if spec and (spec.is_overseas or spec.overseas_launch):
+                            if not handle or not hwnd_util.filter_hwnds([handle], spec.game_launch.executable):
+                                continue
                         self.ctx.control_service.activate_window(handle)
                         ui.sleep(0.1)
 

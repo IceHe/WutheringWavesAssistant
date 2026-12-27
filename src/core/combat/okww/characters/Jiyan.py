@@ -17,7 +17,8 @@ class Jiyan(BaseChar):
                 self.normal_attack()
             return self.switch_next_char()
         i = 0
-        while not self.is_forte_full() and not self.is_con_full():
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and not self.is_forte_full() and not self.is_con_full():
             if i % 4 == 0:
                 self.heavy_attack()
                 if self.resonance_available() or self.echo_available():

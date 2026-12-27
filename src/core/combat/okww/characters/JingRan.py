@@ -30,8 +30,8 @@ class JingRan(BaseChar):
             elif self.click_resonance(send_click=False, time_out=1)[0]:
                 # Normal attack chains the airborne skill follow-up, restoring 100 Qi.
                 self.continues_normal_attack(0.8)
-            else:
-                self.click(interval=0.1)
+            elif self.fallback_attack():
+                break
             self.cycle_sleep()
 
         self.switch_next_char()
