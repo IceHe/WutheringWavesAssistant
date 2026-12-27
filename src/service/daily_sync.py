@@ -148,7 +148,7 @@ class Sender:
             if len(data) > 1048576:
                 self.block(db, run, "快照过大")
                 return
-            if db.execute("SELECT body FROM daily_outbox WHERE run=?", (run,)).fetchone()[0] != raw:
+            if db.execute("SELECT body FROM daily_outbox WHERE run=?", (run,)).fetchone() != (raw,):
                 return
             response = requests.put(BASE + "/v1/wwa/daily-runs/" + run, data=data, **options)
             if response.status_code == 200:
@@ -235,7 +235,7 @@ class Sender:
                         db.execute("UPDATE daily_outbox SET retry=?,attempts=attempts+1 WHERE run=?",
                                    (time.time() + min(300, 2 ** min(9, attempts + 1)), run))
                     logger.warning("WWA sync will retry run %s", run)
-                if self.paused or db.execute("SELECT problem FROM daily_outbox WHERE run=?", (run,)).fetchone()[0]:
+                if self.paused or db.execute("SELECT problem FROM daily_outbox WHERE run=?", (run,)).fetchone() != ("",):
                     return
 
     def work(self):

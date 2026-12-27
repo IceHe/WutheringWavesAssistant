@@ -4,7 +4,7 @@ from datetime import timedelta
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import (BodyLabel, CaptionLabel, LineEdit, PushButton, isDarkTheme, qconfig,
+from qfluentwidgets import (BodyLabel, CaptionLabel, LineEdit, MessageBox, PushButton, isDarkTheme, qconfig,
                             StrongBodyLabel)
 
 from src.config.config import DailyConfig, parse_daily_account_suffixes
@@ -13,7 +13,7 @@ from src.core.runtime import DailyRuntimeConfig
 from src.gui.common.config import paramConfig
 from src.gui.view.gallery_interface import GalleryInterface
 from src.service.daily_stats import game_day, summaries
-from src.service.sync_status import GLOBAL, State, resume, states
+from src.service.sync_status import GLOBAL, State, remove_day, resume, states
 
 
 def enabled_accounts():
@@ -116,6 +116,7 @@ class AccountRow(QPushButton):
 
 class AccountDetails(QWidget):
     retryRequested = Signal()
+    removeRequested = Signal()
 
     def __init__(self, row, sync, parent):
         super().__init__(parent)
@@ -143,7 +144,13 @@ class AccountDetails(QWidget):
             layout.addLayout(actions)
 
         suffix = f"尾号 {row.suffix}" if row.suffix else "当前账号"
-        line(f"{suffix}    ·    玩家 ID  {row.uid or '未识别'}", StrongBodyLabel)
+        identity = QHBoxLayout()
+        identity.addWidget(StrongBodyLabel(f"{suffix}    ·    玩家 ID  {row.uid or '未识别'}", self), 1)
+        if row.runs:
+            remove = PushButton("移除当天记录", self)
+            remove.clicked.connect(self.removeRequested.emit)
+            identity.addWidget(remove)
+        layout.addLayout(identity)
         if row.time:
             balance = row.balance if row.balance is not None else "未知"
             low = "（不足 40）" if row.balance is not None and row.balance < 40 else ""
@@ -248,6 +255,26 @@ class StatisticsInterface(GalleryInterface):
         self.day = day if offset and day < game_day() else None
         self.refresh()
 
+    def remove_record(self, day, row):
+        account = f"尾号 {row.suffix}" if row.suffix else "当前账号"
+        content = (f"{day}  ·  {account}  ·  玩家 ID {row.uid or '未识别'}\n"
+                   f"将移除当天 {len(row.runs)} 次运行的本地统计及仅属于当天的同步队列记录。"
+                   "已发送的网站数据和账号配置会保留。正在执行的任务可能产生新记录。此操作无法撤销。")
+        dialog = MessageBox("确认移除当天记录？", content, self.window())
+        dialog.yesButton.setText("确认移除")
+        dialog.cancelButton.setText("取消")
+        dialog.cancelButton.setFocus()
+        if not dialog.exec():
+            return
+        try:
+            remove_day(day, row.runs)
+        except sqlite3.Error:
+            self.total.setText("移除失败，统计库正忙或无法写入，请稍后重试")
+            self.last = None
+            return
+        self.expanded.clear()
+        self.refresh()
+
     def retry(self, runs):
         try:
             resume(runs)
@@ -326,6 +353,7 @@ class StatisticsInterface(GalleryInterface):
             sync = syncs[index]
             button = AccountRow(row, sync, self.table)
             details = AccountDetails(row, sync, self.table)
+            details.removeRequested.connect(lambda d=day, r=row: self.remove_record(d, r))
             details.retryRequested.connect(lambda runs=sync.runs: self.retry(runs))
             details.setAttribute(Qt.WA_StyledBackground)
             self.lines.addWidget(button)

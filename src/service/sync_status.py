@@ -35,6 +35,21 @@ def resume(runs, path=DB):
         db.executemany("DELETE FROM sync_issues WHERE run=?", [(run,) for run in runs])
 
 
+def remove_day(day, runs, path=DB):
+    """Delete only the selected day's events. Keep runs still referenced by other days."""
+    with closing(sqlite3.connect(path, timeout=.5)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for run in runs:
+            db.execute("DELETE FROM events WHERE run=? AND day=?", (run, day.isoformat()))
+            if db.execute("SELECT 1 FROM events WHERE run=?", (run,)).fetchone():
+                continue
+            if "daily_outbox" in tables:
+                db.execute("DELETE FROM daily_outbox WHERE run=?", (run,))
+            if "sync_issues" in tables:
+                db.execute("DELETE FROM sync_issues WHERE run=?", (run,))
+
+
 def states(rows, path=DB):
     if not path.exists():
         return {}, ""

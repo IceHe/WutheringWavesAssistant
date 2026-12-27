@@ -311,6 +311,12 @@ class DailyAccountRotationTest(unittest.TestCase):
     def setUp(self):
         self.stop_event = threading.Event()
         self.stop_event.set()
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from src.service.daily_stats import Recorder
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch("src.service.daily_stats.Recorder",
+                                side_effect=lambda suffix: Recorder(suffix, Path(folder) / "stats.db")))
         self.ctx = NodeContext(ipc=Mock())
         self.ctx.runtime.stop_event = self.stop_event
         self.ctx.runtime.send = Mock()
