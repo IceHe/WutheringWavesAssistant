@@ -61,6 +61,15 @@ def compact_settlements(events):
     return kept[::-1]
 
 
+def append_claim(events, claim):
+    events.append(claim)
+    if claim["Kind"] == "boss":
+        previous = next((e for e in reversed(events) if e["Kind"] == "boss_left"), None)
+        if (previous and previous["Left"] > 0
+                and event_day(previous).isocalendar()[:2] == event_day(claim).isocalendar()[:2]):
+            events.append(dict(At=claim["At"], Kind="boss_left", Left=previous["Left"] - 1))
+
+
 def enqueue(db, recorder, kind, target, cost, balance, crystal=None, now=None):
     db.execute(SCHEMA)
     existing = db.execute("SELECT body FROM daily_outbox WHERE run=?", (recorder.run,)).fetchone()
@@ -81,7 +90,7 @@ def enqueue(db, recorder, kind, target, cost, balance, crystal=None, now=None):
         if crystal is not None:
             body["Energy"]["Crystal"] = crystal
     if kind in CLAIMS:
-        events.append(dict(At=at, Kind=CLAIMS[kind], Name=target, Cost=cost))
+        append_claim(events, dict(At=at, Kind=CLAIMS[kind], Name=target, Cost=cost))
     elif kind in ("计划", "聚落", "未解锁"):
         previous = next((e for e in reversed(events) if e["Kind"] == "settlement"), {})
         targets = json.loads(target) if kind == "计划" else previous.get("Targets", [target])

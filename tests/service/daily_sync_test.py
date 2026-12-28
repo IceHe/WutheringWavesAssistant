@@ -125,3 +125,26 @@ class SyncTest(unittest.TestCase):
         events = [dict(Kind="settlement", At="2026-12-27T19:59:59+00:00", Targets=["甲"]),
                   dict(Kind="settlement", At="2026-12-27T20:00:00+00:00", Targets=["乙"])]
         self.assertEqual(sync.compact_settlements(events), events)
+
+    def test_weekly_claims_update_remaining_after_each_reward(self):
+        self.rec.record("周本剩余", "2")
+        for left in (1, 0):
+            self.rec.record("周本", "甲", 60, left * 60)
+            body, _ = self.snapshot()
+            self.assertEqual(body["Events"][-1]["Left"], left)
+        self.assertEqual(sum(e.get("Cost", 0) for e in body["Events"]), 120)
+
+    def test_three_weekly_claims_survive_failure_and_repeated_reads(self):
+        for _ in range(2):
+            self.rec.record("周本剩余", "3")
+        for left in (2, 1, 0):
+            self.rec.record("周本", "甲", 60, left * 60)
+        self.rec.record("流程", "流程失败")
+        body, _ = self.snapshot()
+        self.assertEqual(body["Status"], "failed")
+        self.assertEqual([e["Left"] for e in body["Events"] if e["Kind"] == "boss_left"], [3, 3, 2, 1, 0])
+
+    def test_weekly_claim_cannot_use_last_weeks_remaining(self):
+        events = [dict(Kind="boss_left", Left=1, At="2026-12-27T19:59:59+00:00")]
+        sync.append_claim(events, dict(Kind="boss", Cost=60, At="2026-12-27T20:00:00+00:00"))
+        self.assertEqual(len(events), 2)
