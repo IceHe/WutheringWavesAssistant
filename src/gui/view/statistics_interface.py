@@ -153,8 +153,9 @@ class AccountDetails(QWidget):
         layout.addLayout(identity)
         if row.time:
             balance = row.balance if row.balance is not None else "未知"
+            crystal = row.crystal if row.crystal is not None else "未知"
             low = "（不足 40）" if row.balance is not None and row.balance < 40 else ""
-            line(f"消耗 {row.spent} 体力    ·    最近余量 {balance}{low}    ·    {row.time}  {row.status}")
+            line(f"消耗 {row.spent} 体力    ·    最近余量 {balance}{low}    ·    结晶波片 {crystal}    ·    {row.time}  {row.status}")
         else:
             line("当天暂无记录", CaptionLabel)
 

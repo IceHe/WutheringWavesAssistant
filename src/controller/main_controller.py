@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class TaskOpsEnum(Enum):
     START = "START"
+    SCHEDULED_START = "SCHEDULED_START"
     STOP = "STOP"
 
 
@@ -39,7 +40,8 @@ class TaskMonitor:
         # 参数快照
         self.rt_cfg = RuntimeConfig(Config.load_user_config())
 
-        if "DailyTask" in running_tasks and self.rt_cfg.daily.overseasAfterDaily:
+        if ("DailyTask" in running_tasks and running_tasks["DailyTask"][2].scheduled
+                and self.rt_cfg.daily.overseasAfterDaily):
             self.game_launch = self.get_game_launch(overseas=False)
             running_tasks["DailyTask"][2].overseas_launch = self.get_game_launch(overseas=True)
         else:
@@ -511,13 +513,13 @@ class MainController:
     def execute(self, task_name: str, task_ops: str):
         logger.debug("task_name: %s, task_ops: %s", task_name, task_ops)
         with self._lock:
-            if task_ops == TaskOpsEnum.START.value:
+            if task_ops in (TaskOpsEnum.START.value, TaskOpsEnum.SCHEDULED_START.value):
                 logger.info("准备开启任务: %s", task_name)
                 if self.running_tasks.get(task_name):
                     logger.warning("任务已存在，请勿重复提交")
                     return False, "任务已存在，请勿重复提交"
 
-                self._run_task(task_name)
+                self._run_task(task_name, scheduled=task_ops == TaskOpsEnum.SCHEDULED_START.value)
 
                 logger.info(f"v{__version__}, 任务已提交: {task_name}")
                 return True, "任务已提交"
@@ -534,8 +536,8 @@ class MainController:
             else:
                 raise NotImplementedError(f"不支持的类型{task_ops}")
 
-    def _run_task(self, task_name: str):
-        spec = TaskSpec()
+    def _run_task(self, task_name: str, *, scheduled=False):
+        spec = TaskSpec(scheduled=scheduled)
         ipc = IPCManager()
 
         if task_name in []:

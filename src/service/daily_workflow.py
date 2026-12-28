@@ -41,6 +41,7 @@ class TaskLocal:
         self.account_suffix = account_suffix
         self.stats = None
         self.account_forgery_id: str | None = None
+        self.checked_bonus_pages = set()
         self.account_forgery_claims = 0
         self.forgery_double_only = False
         self.combat_system = None
@@ -948,13 +949,37 @@ def doPhantasmaDreamlandRhapsody(ctx: NodeContext, local: TaskLocal, **kwargs) -
     return True
 
 
+def _double_drop_before_weekly(ctx, local):
+    """Only an enabled challenge with remaining event rewards can preempt weekly claims."""
+    choices = (
+        (local.forgeryChallengeFSM, I18nText.ForgeryChallenge, I18nText.SortByWeaponType),
+        (local.simulationChallengeFSM, I18nText.SimulationChallenge, I18nText.FilterToViewRewardsForEachPhase),
+        (local.tacetSuppressionFSM, I18nText.TacetSuppression, I18nText.EchoSet),
+    )
+    ui = UIOp(ctx)
+    roi = RoiEx(ctx)
+    for group, page, title in choices:
+        if not group.is_active or page in local.checked_bonus_pages:
+            continue
+        local.checked_bonus_pages.add(page)
+        if not ui.wait().until(
+                lambda: ui.snapshot().click_text(ctx.tr(page), roi.guidebook_menu,
+                                                pk=PointKind.RANDOM, times=2, interval=0.2)
+                        and ui.search(ctx.tr(title), roi.guidebook_content)):
+            continue
+        result = ui.search(ctx.tr(I18nText.DoubleDropChancesToday))
+        if result:
+            remaining, limit = match_remaining_attempts(result)
+            if remaining and limit and 0 < remaining <= limit:
+                logger.info("Double drop before weekly challenge: %s (%s/%s)", page, remaining, limit)
+                return page
+    return None
+
+
 @node(NodeName.doMaterialCollection)
 def doMaterialCollection(ctx: NodeContext, local: TaskLocal, **kwargs) -> Optional[str]:
-    # TODO 双倍流程？
-    if local.account_forgery_id and local.forgeryChallengeFSM.is_active:
-        return I18nText.ForgeryChallenge
     if local.weeklyChallengeFSM.is_active:
-        return I18nText.WeeklyChallenge
+        return _double_drop_before_weekly(ctx, local) or I18nText.WeeklyChallenge
     if local.forgeryChallengeFSM.is_active:
         return I18nText.ForgeryChallenge
     if local.simulationChallengeFSM.is_active:
@@ -1055,8 +1080,8 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
             if cur_waveplate is not None:
-                record(local, "体力", balance=cur_waveplate)
-            if cur_waveplate is None or waveplate_crystal is None:
+                record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
+            if cur_waveplate is None:
                 return _fail()
             # 体力不足
             if cur_waveplate < required_waveplate:
@@ -1249,9 +1274,9 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
                 if cur_waveplate is not None:
-                    record(local, "体力", balance=cur_waveplate)
+                    record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
-                if cur_waveplate is None or waveplate_crystal is None:
+                if cur_waveplate is None:
                     return _fail()
                 if account_claim:
                     if cur_waveplate < required_waveplate:
@@ -1409,8 +1434,8 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
             if cur_waveplate is not None:
-                record(local, "体力", balance=cur_waveplate)
-            if cur_waveplate is None or waveplate_crystal is None:
+                record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
+            if cur_waveplate is None:
                 return _fail()
             # 体力不足
             if cur_waveplate < cost:
@@ -1622,9 +1647,9 @@ def doSimulationChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
                 if cur_waveplate is not None:
-                    record(local, "体力", balance=cur_waveplate)
+                    record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
-                if cur_waveplate is None or waveplate_crystal is None:
+                if cur_waveplate is None:
                     return _fail()
                 if cur_waveplate < cost:
                     fsm.complete()
@@ -1729,8 +1754,8 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
             if cur_waveplate is not None:
-                record(local, "体力", balance=cur_waveplate)
-            if cur_waveplate is None or waveplate_crystal is None:
+                record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
+            if cur_waveplate is None:
                 return False
             if cur_waveplate < cost:
                 fsm.complete()
@@ -1883,9 +1908,9 @@ def doBossChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
                 if cur_waveplate is not None:
-                    record(local, "体力", balance=cur_waveplate)
+                    record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
-                if cur_waveplate is None or waveplate_crystal is None:
+                if cur_waveplate is None:
                     return _fail()
                 if cur_waveplate < cost:
                     fsm.complete()
@@ -1990,8 +2015,8 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
             if cur_waveplate is not None:
-                record(local, "体力", balance=cur_waveplate)
-            if cur_waveplate is None or waveplate_crystal is None:
+                record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
+            if cur_waveplate is None:
                 if account_suffix:
                     logger.warning("Account %s: could not read waveplates before tacet challenge", account_suffix)
                     fsm.fail()
@@ -2211,7 +2236,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 # 获取体力值
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
                 if cur_waveplate is not None:
-                    record(local, "体力", balance=cur_waveplate)
+                    record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
                 if account_suffix:
                     if cur_waveplate is None:
@@ -2235,7 +2260,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     logger.warning("Account %s: could not restart tacet challenge after claiming", account_suffix)
                     return _finish_account_challenge(False)
 
-                if cur_waveplate is None or waveplate_crystal is None:
+                if cur_waveplate is None:
                     return _fail()
                 if cur_waveplate < cost:
                     fsm.complete()
@@ -2350,8 +2375,8 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             # 检查体力
             cur_waveplate, waveplate_crystal = query_waveplate_guidebook(ctx)
             if cur_waveplate is not None:
-                record(local, "体力", balance=cur_waveplate)
-            if cur_waveplate is None or waveplate_crystal is None:
+                record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
+            if cur_waveplate is None:
                 return False
             if cur_waveplate < cost:
                 fsm.complete()
@@ -2361,10 +2386,9 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             result = ui.sleep(0.2).wait().until(
                 lambda: ui.snapshot().search(ctx.tr(I18nText.RemainingWeeklyAttempts), roiex.guidebook_content))
             remain, max_remain = match_remaining_attempts(result)
-            if remain is None or not max_remain:
+            if remain is None or not max_remain or not 0 <= remain <= max_remain:
                 return _fail()
-            if 0 <= remain <= max_remain:
-                record(local, "周本剩余", str(remain))
+            record(local, "周本剩余", str(remain))
             if remain == 0:
                 fsm.complete()
                 return True
@@ -2541,9 +2565,9 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
 
                 cur_waveplate, waveplate_crystal = query_waveplate_claim_rewards(ctx)
                 if cur_waveplate is not None:
-                    record(local, "体力", balance=cur_waveplate)
+                    record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
-                if cur_waveplate is None or waveplate_crystal is None:
+                if cur_waveplate is None:
                     return _fail()
                 if cur_waveplate < cost:
                     fsm.complete()
@@ -2560,7 +2584,8 @@ def doWeeklyChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     ui.click_text(ctx.tr(I18nText.WeeklyCancel), delay=0.2)
                     return _fail()
 
-                if cur_waveplate >= cost:
+                remain -= 1
+                if remain > 0 and cur_waveplate >= cost:
                     if ui.wait().until(
                             lambda: ui.snapshot()
                                     and _close_blitz_mode(ui)

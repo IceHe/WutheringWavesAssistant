@@ -129,6 +129,7 @@ class TaskSpec:
     ocr_use_gpu: bool = False
     overseas_launch: Optional[GameLaunch] = None
     is_overseas: bool = False
+    scheduled: bool = False
 
     @staticmethod
     def create_task_id():

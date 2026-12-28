@@ -54,7 +54,7 @@ class Recorder:
         except Exception:
             logger.warning("Could not read player ID for statistics", exc_info=True)
 
-    def record(self, kind, target="", cost=0, balance=None):
+    def record(self, kind, target="", cost=0, balance=None, crystal=None):
         now = datetime.now(timezone(timedelta(hours=8)))
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -63,16 +63,22 @@ class Recorder:
                     day TEXT, stamp TEXT, run TEXT, suffix TEXT, uid TEXT,
                     kind TEXT, target TEXT, cost INTEGER, balance INTEGER)""")
                 db.execute("CREATE INDEX IF NOT EXISTS by_day ON events(day)")
+                if crystal is not None and not 0 <= crystal <= 480:
+                    crystal = None
+                if crystal is not None and "crystal" not in {c[1] for c in db.execute("PRAGMA table_info(events)")}:
+                    db.execute("ALTER TABLE events ADD COLUMN crystal INTEGER")
                 if self.sync:
                     from src.service.daily_sync import enqueue
                     db.execute("BEGIN IMMEDIATE")
-                    enqueue(db, self, kind, target, cost, balance)
+                    enqueue(db, self, kind, target, cost, balance, crystal, now)
                 if kind == "身份":
                     db.execute("UPDATE events SET uid=? WHERE run=?", (self.uid, self.run))
                     return
-                db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO events(day,stamp,run,suffix,uid,kind,target,cost,balance) VALUES(?,?,?,?,?,?,?,?,?)",
                            (game_day(now).isoformat(), now.strftime("%H:%M"), self.run, self.suffix,
                             self.uid, kind, target, cost, balance))
+                if crystal is not None:
+                    db.execute("UPDATE events SET crystal=? WHERE rowid=last_insert_rowid()", (crystal,))
         except (OSError, sqlite3.Error):
             logger.warning("Cannot save task statistics", exc_info=True)
 
@@ -90,6 +96,7 @@ class Summary:
     time: str = ""
     status: str = ""
     balance: int | None = None
+    crystal: int | None = None
     costs: Counter = field(default_factory=Counter)
     claims: Counter = field(default_factory=Counter)
     plan: list = field(default_factory=list)
@@ -125,6 +132,8 @@ class Summary:
         self.time = event["stamp"]
         if event["balance"] is not None:
             self.balance = event["balance"]
+        if "crystal" in event.keys() and event["crystal"] is not None:
+            self.crystal = event["crystal"]
         if event["cost"]:
             self.costs[kind, target] += event["cost"]
             self.claims[kind, target] += 1

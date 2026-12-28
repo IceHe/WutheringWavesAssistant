@@ -176,7 +176,8 @@ class DailyScheduleGuiTest(unittest.TestCase):
 
         items = (paramConfig.dailyScheduleEnabled, paramConfig.dailyScheduleTime,
                  paramConfig.dailyScheduleLastDate, paramConfig.dailyMultiAccount,
-                 paramConfig.secondDailyEnabled, paramConfig.secondDailyTime, paramConfig.secondDailyLastDate)
+                 paramConfig.secondDailyEnabled, paramConfig.secondDailyTime, paramConfig.secondDailyLastDate,
+                 paramConfig.overseasAfterDaily)
         for item in items:
             self.addCleanup(paramConfig.set, item, paramConfig.get(item), False)
 
@@ -197,6 +198,9 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.assertEqual(editor.time(), QTime(4, 5))
                 self.assertFalse(editor.isEnabled())
                 self.assertFalse(home._daily_schedule_timer.isActive())
+                switch = home.contentWidget.daily.overseasAfterDaily
+                self.assertFalse(switch.isChecked())
+                switch.setChecked(True)
                 second = home.contentWidget.daily.secondDailyCheckBox
                 second_editor = home.contentWidget.daily.secondDailyTimeEdit
                 self.assertFalse(second.isChecked())
@@ -219,7 +223,7 @@ class DailyScheduleGuiTest(unittest.TestCase):
                     second_editor.setTime(QTime(16, 2))
                     home._pollDailySchedule()
                     home._pollDailySchedule()
-                    submitted.assert_called_once_with("DailyTask", "START")
+                    submitted.assert_called_once_with("DailyTask", "SCHEDULED_START")
                     self.assertIs(home.bottomWidget._submittedTask, home.contentWidget.daily.task)
                     home.bottomWidget._submittedTask = None
                     clock.now.return_value = local_time(23, 16, 2)
@@ -239,6 +243,7 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.addCleanup(reopened.close)
                 self.assertTrue(reopened.dailyScheduleCheckBox.isChecked())
                 self.assertEqual(reopened.dailyScheduleTimeEdit.time(), QTime(6, 30))
+                self.assertTrue(reopened.overseasAfterDaily.isChecked())
                 self.assertTrue(reopened.secondDailyCheckBox.isChecked())
                 self.assertEqual(reopened.secondDailyTimeEdit.time(), QTime(16, 2))
                 second_editor.setTime(QTime(6, 30))

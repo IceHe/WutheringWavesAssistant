@@ -575,13 +575,13 @@ class BottomWidget(CardWidget):
 
         self.submitTaskIfIdle(self.currentTask)
 
-    def submitTaskIfIdle(self, task) -> bool:
+    def submitTaskIfIdle(self, task, *, scheduled=False) -> bool:
         """Return whether this submission was handled, including validation errors."""
         if self._submittedTask is not None:
             return False
         self.__refreshButton(True)
         try:
-            result = task.submitTask(True)
+            result = task.submitTask(True, scheduled=True) if scheduled else task.submitTask(True)
         except Exception as e:
             logger.exception(f"submit task error", e)
             self.__refreshButton(False)
@@ -785,7 +785,7 @@ class HomeV2Interface(ScrollArea):
         active = self._active_task_names()
         if active:
             return task.id in active
-        return self.bottomWidget.submitTaskIfIdle(task)
+        return self.bottomWidget.submitTaskIfIdle(task, scheduled=True)
 
     def __initWidget(self):
         self.container.setObjectName('view')

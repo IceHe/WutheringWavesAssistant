@@ -354,12 +354,14 @@ def _query_waveplate(ctx: NodeContext, waveplate_crystal_roi, total_waveplate_ro
         result = ui.search(waveplate_crystal_regex, waveplate_crystal_roi)
         if result:
             logger.debug(f"Waveplate crystal: {result[0].text}")
-            waveplate_crystal = int(result[0].text)
+            waveplate_crystal = int(re.sub("[oO]", "0", result[0].text))
+            if waveplate_crystal > 480:
+                waveplate_crystal = None
         else:
-            # 0无法识别
+            # Missing OCR cannot distinguish zero from an unreadable value.
             logger.debug(f"ocr result: {ui.bbox_result}")
             logger.debug("Waveplate crystal number not found")
-            waveplate_crystal = 0
+            waveplate_crystal = None
 
         result = ui.search(total_waveplate_regex, total_waveplate_roi)
         if not result:

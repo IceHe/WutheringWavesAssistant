@@ -6,13 +6,13 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 import win32cred
 
 from src.service.daily_notifications import publish
-from src.service.daily_stats import DB
+from src.service.daily_stats import DB, game_day
 from src.service.sync_status import GLOBAL, ISSUES, paused
 
 BASE = "https://mgt.icehe.life/api"
@@ -21,7 +21,7 @@ CLAIMS = {"周本": "boss", "无音区": "tacet", "凝素领域": "forgery", "�
 STATES = {"登录超时": "login_timeout", "流程结束": "completed", "流程失败": "failed", "流程异常": "failed", "已停止": "stopped",
           "异地登录": "kicked", "已开始": "started"}
 KINDS = {"游园通关": "tour_win", "游园失败": "tour_fail", "游园上限": "tour",
-         "周本上限": "boss_left", "周本剩余": "boss_left", "活跃已满": "daily_task",
+         "周本上限": "boss_left", "周本剩余": "boss_left",
          "定向合成完成": "weekly_synthesis", "小团快跑完成": "daily_small_run"}
 TERMINAL = {"completed", "failed", "stopped", "kicked", "login_timeout", "crashed", "window_lost", "process_exit"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS daily_outbox(
@@ -40,7 +40,28 @@ def advance(body, status):
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
 
 
-def enqueue(db, recorder, kind, target, cost, balance):
+def event_day(event):
+    at = datetime.fromisoformat(event["At"])
+    return game_day(at.astimezone(timezone(timedelta(hours=8))))
+
+
+def compact_settlements(events):
+    """Keep the final cumulative settlement snapshot of each Shanghai game day."""
+    seen = set()
+    kept = []
+    for event in reversed(events):
+        if event["Kind"] == "settlement":
+            day = event_day(event)
+            if day in seen:
+                continue
+            seen.add(day)
+            if not any(event.get(field) for field in ("Targets", "Cleared", "Pending", "Locked")):
+                continue
+        kept.append(event)
+    return kept[::-1]
+
+
+def enqueue(db, recorder, kind, target, cost, balance, crystal=None, now=None):
     db.execute(SCHEMA)
     existing = db.execute("SELECT body FROM daily_outbox WHERE run=?", (recorder.run,)).fetchone()
     body = json.loads(existing[0]) if existing else {"Events": [], "Revision": 0, "At": stamp()}
@@ -50,11 +71,15 @@ def enqueue(db, recorder, kind, target, cost, balance):
         body["Tail"] = recorder.suffix
     if recorder.uid:
         body["UID"] = recorder.uid
-    at = max(stamp(), body["At"])
+    at = max(now.astimezone(timezone.utc).isoformat() if now else stamp(), body["At"])
     body["At"] = at
     events = body["Events"]
     if balance is not None and 0 <= balance <= 240:
+        if cost:
+            crystal = body.get("Energy", {}).get("Crystal")
         body["Energy"] = dict(At=at, Remaining=balance, Source="estimated" if cost else "measured")
+        if crystal is not None:
+            body["Energy"]["Crystal"] = crystal
     if kind in CLAIMS:
         events.append(dict(At=at, Kind=CLAIMS[kind], Name=target, Cost=cost))
     elif kind in ("计划", "聚落", "未解锁"):
@@ -69,6 +94,7 @@ def enqueue(db, recorder, kind, target, cost, balance):
         locked -= cleared
         events.append(dict(At=at, Kind="settlement", Targets=targets, Cleared=sorted(cleared),
                            Pending=sorted(set(targets) - cleared - locked), Locked=sorted(locked)))
+        body["Events"] = compact_settlements(events)
     elif kind in KINDS:
         event = dict(At=at, Kind=KINDS[kind])
         if event["Kind"] == "boss_left":
@@ -76,6 +102,17 @@ def enqueue(db, recorder, kind, target, cost, balance):
         if kind == "游园上限":
             event["Full"] = True
         events.append(event)
+    if kind in CLAIMS and cost > 0:
+        # The caller inserts this claim into events immediately after enqueue, in the same transaction.
+        day = game_day(now).isoformat()
+        if recorder.uid:
+            prior = db.execute("SELECT SUM(cost) FROM events WHERE day=? AND (uid=? OR run=?)",
+                               (day, recorder.uid, recorder.run)).fetchone()[0]
+        else:
+            prior = db.execute("SELECT SUM(cost) FROM events WHERE day=? AND run=?",
+                               (day, recorder.run)).fetchone()[0]
+        if (prior or 0) < 240 <= (prior or 0) + cost:
+            events.append(dict(At=at, Kind="daily_task"))
     status = STATES.get(target, "running") if kind == "流程" else "running"
     if not existing and status not in TERMINAL:
         status = "started"
@@ -106,14 +143,14 @@ def match(body, accounts):
         login = str(account.get("phone_number") or "").strip()
         if uid and str(account["id"]) != uid:
             continue
-        if tail and login[-4:] != tail:
-            if not (uid and "@" in login):
-                continue
+        if not uid and tail and login[-4:] != tail:
+            continue
         found.append(account)
     if len(found) != 1 or not found[0]["is_active"]:
         return None
     account = found[0]
-    if "@" in (account["phone_number"] or ""):
+    login = str(account.get("phone_number") or "").strip()
+    if "@" in login or (tail and login[-4:] != tail):
         if not uid:
             return None
         body.pop("Tail", None)

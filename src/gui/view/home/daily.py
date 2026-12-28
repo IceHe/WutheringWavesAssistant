@@ -241,14 +241,14 @@ class DailyTask(BaseTask):
                 return ValidationResult(False, str(error))
         return ValidationResult(success=True)
 
-    def submitTask(self, start: bool):
+    def submitTask(self, start: bool, *, scheduled=False):
         if start:
             result = self.validate()
             if result.success:
                 # msg = str([x.value for x in paramConfig.bossName.value])
                 # self.__createTopRightInfoBar(self.tr('Boss Rush: '), msg, 5000)
                 self._createTopRightInfoBar(self.tr('Task: '), self.name, 5000)
-                self.submit(start)
+                self.submit(start, scheduled=scheduled)
             return result
         self.submit(start)
         return None
@@ -2221,8 +2221,8 @@ class DailyWidget(MyScrollArea):
         self.pioneerPodcastComboBox = ComboBox(self.container)
         self.pioneerPodcastComboBox.addItem(self.tr("Auto"), userData="Auto")
 
-        self.overseasAfterDaily = CheckBox(self.tr("国服日常后运行国际服"), self.container)
-        self.overseasAfterDaily.setToolTip(self.tr("国际服使用当前登录账号和通用日常设置"))
+        self.overseasAfterDaily = CheckBox(self.tr("定时日常结束后关闭国服并运行国际服"), self.container)
+        self.overseasAfterDaily.setToolTip(self.tr("两个定时时段均生效。国际服只运行当前登录账号一次，使用全局刷取设置。"))
         self.startGameCheckBox = CheckBox(self.tr("Start Game"), self.container)
         self.startGameCheckBox.installEventFilter(ToolTipFilter(self.startGameCheckBox))
         self.startGameCheckBox.setToolTip(self.tr("The game path can be adjusted in the settings"))
@@ -2482,9 +2482,6 @@ class DailyWidget(MyScrollArea):
         self.gridLayout.addWidget(self.startGameCheckBox, row, 1)
 
         row += 1
-        self.gridLayout.addWidget(self.overseasAfterDaily, row, 1, 1, 2)
-
-        row += 1
         self.gridLayout.addWidget(self.muteGameCheckBox, row, 1)
 
         row += 1
@@ -2497,6 +2494,9 @@ class DailyWidget(MyScrollArea):
         row += 1
         self.gridLayout.addWidget(self.secondDailyCheckBox, row, 1)
         self.gridLayout.addWidget(self.secondDailyTimeEdit, row, 2, Qt.AlignLeft)
+
+        row += 1
+        self.gridLayout.addWidget(self.overseasAfterDaily, row, 1, 1, 2)
 
         row += 1
         self.gridLayout.addLayout(self.contentBottomLayout, row, 0, 1, 2)

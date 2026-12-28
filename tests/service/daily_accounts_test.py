@@ -372,7 +372,7 @@ class DailyAccountRotationTest(unittest.TestCase):
     def test_international_client_runs_once_after_domestic_accounts_even_if_one_failed(self):
         config = {"Daily": {"MultiAccount": True, "AccountSuffixes": "1001,1002",
                             "OverseasAfterDaily": True, "StartGame": True}}
-        spec = TaskSpec(user_config=config, game_launch=GameLaunch("domestic", []),
+        spec = TaskSpec(user_config=config, scheduled=True, game_launch=GameLaunch("domestic", []),
                         overseas_launch=GameLaunch("international", []))
         clients = []
 
@@ -388,6 +388,8 @@ class DailyAccountRotationTest(unittest.TestCase):
         with (patch.object(tasks, "task_init", side_effect=init),
               patch.object(tasks, "create_parent_monitor"),
               patch.object(tasks, "create_mouse_reset_monitor"),
+              patch.object(tasks.hwnd_util, "get_ww_exe_path", return_value="international"),
+              patch.object(tasks, "_close_domestic_client", return_value=True) as close,
               patch.object(tasks, "PrepareTask") as prepare,
               patch.object(tasks.keymouse_util, "get_mouse_position", return_value=(0, 0)),
               patch.object(tasks, "_run_daily_accounts", return_value=False) as domestic,
@@ -396,13 +398,39 @@ class DailyAccountRotationTest(unittest.TestCase):
         self.assertEqual([c.args[1].game_launch.executable for c in prepare.call_args_list],
                          ["domestic", "international"])
         domestic.assert_called_once_with(clients[0], ("1001", "1002"), configured_suffixes=("1001", "1002"))
+        close.assert_called_once_with(clients[0])
         self.assertFalse(clients[1].runtime.cfg.daily.multiAccount)
         self.create_workflow.assert_called_once_with(clients[1])
         self.create_workflow.return_value.execute.assert_called_once()
         report.assert_called_once_with(clients[0], False)
 
+    def test_rotation_only_closes_verified_domestic_window(self):
+        self.ctx.spec = TaskSpec(game_launch=GameLaunch("domestic", []))
+        self.ctx._container = Mock()
+        window = self.ctx.window_service.window
+        with (patch.object(tasks.hwnd_util, "get_hwnd", side_effect=[window, None, 987]),
+              patch.object(tasks.hwnd_util, "filter_hwnds", return_value=window),
+              patch.object(tasks.hwnd_util, "force_close_process") as close):
+            self.assertTrue(tasks._close_domestic_client(self.ctx))
+            with self.assertLogs("src.core.tasks", "ERROR"):
+                self.assertFalse(tasks._close_domestic_client(self.ctx))
+            close.assert_called_once_with(window)
+
+    def test_manual_daily_does_not_switch_clients(self):
+        spec = TaskSpec(user_config={"Daily": {"OverseasAfterDaily": True}})
+        self.ctx.runtime.cfg = RuntimeConfig(spec.user_config)
+        with (patch.object(tasks, "task_init", return_value=(self.ctx, Mock())),
+              patch.object(tasks, "create_parent_monitor"),
+              patch.object(tasks, "create_mouse_reset_monitor"),
+              patch.object(tasks, "_run_daily_client", return_value=True) as run,
+              patch.object(tasks, "_close_domestic_client") as close,
+              patch.object(tasks, "_report_daily_result")):
+            tasks.daily_task(self.stop_event, spec, self.ctx.ipc)
+        run.assert_called_once()
+        close.assert_not_called()
+
     def test_missing_overseas_installation_never_reuses_domestic_window(self):
-        spec = TaskSpec(user_config={"Daily": {"OverseasAfterDaily": True}},
+        spec = TaskSpec(scheduled=True, user_config={"Daily": {"OverseasAfterDaily": True}},
                         game_launch=GameLaunch("domestic", []), overseas_launch=GameLaunch(None, []))
         self.ctx.runtime.cfg = RuntimeConfig(spec.user_config)
         with (patch.object(tasks, "task_init", return_value=(self.ctx, Mock())) as init,
@@ -647,7 +675,7 @@ class DailyAccountConfigTest(unittest.TestCase):
                 self.assertTrue(getattr(unassigned, group).is_active)
                 self.assertFalse(unassigned.tacetSuppressionFSM.is_active)
 
-    def test_account_forgery_overrides_global_material_and_runs_before_other_challenges(self):
+    def test_account_forgery_only_preempts_weekly_with_remaining_bonus(self):
         from src.service.daily_workflow import DailyWorkflow, doMaterialCollection
 
         wingfall, silent = I18nText.WingfallChasm, I18nText.SilentChasm
@@ -667,8 +695,20 @@ class DailyAccountConfigTest(unittest.TestCase):
         self.assertEqual([child.name for child in local.forgeryChallengeFSM.children if child.is_active], [silent])
         self.assertEqual([child.name for child in local.tacetSuppressionFSM.children if child.is_active], [stillness])
         self.assertTrue(local.weeklyChallengeFSM.is_active)
+        ui = self.enterContext(patch("src.service.daily_workflow.UIOp")).return_value
+        self.enterContext(patch("src.service.daily_workflow.RoiEx"))
+        ui.wait.return_value.until.return_value = True
+        self.enterContext(patch.object(NodeContext, "tr", lambda self, key: key))
+        ui.search.return_value = None
+        self.assertEqual(doMaterialCollection(ctx, local), I18nText.WeeklyChallenge)
+        ui.search.return_value = [Mock(text="0/3")]
+        exhausted = DailyWorkflow(ctx, account_suffix="917A").local
+        self.assertEqual(doMaterialCollection(ctx, exhausted), I18nText.WeeklyChallenge)
+        ui.search.return_value = [Mock(text="3/3")]
+        local = DailyWorkflow(ctx, account_suffix="917A").local
         self.assertEqual(doMaterialCollection(ctx, local), I18nText.ForgeryChallenge)
         local.silentChasmFSM.set_enabled(False)
+        ui.search.return_value = None
         self.assertEqual(doMaterialCollection(ctx, local), I18nText.WeeklyChallenge)
         local.weeklyChallengeFSM.set_enabled(False)
         self.assertEqual(doMaterialCollection(ctx, local), I18nText.TacetSuppression)

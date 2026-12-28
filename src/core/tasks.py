@@ -637,6 +637,28 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
     return not failed
 
 
+def _close_domestic_client(ctx):
+    """Only close the client verified against the domestic installation."""
+    path = ctx.spec.game_launch.executable
+    handle = hwnd_util.get_hwnd(path, force=True)
+    if not handle:
+        return True
+    if not ctx.runtime.stop_event.is_set():
+        raise StopError()
+    if handle != ctx.window_service.window or not hwnd_util.filter_hwnds([handle], path):
+        logger.error("Domestic game window changed during daily rotation")
+        return False
+    hwnd_util.force_close_process(handle)
+    for _ in range(20):
+        if not ctx.runtime.stop_event.is_set():
+            raise StopError()
+        if not hwnd_util.get_hwnd(path, force=True):
+            return True
+        time.sleep(.5)
+    logger.error("Domestic game client did not exit")
+    return False
+
+
 def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
     ctx = None
     try:
@@ -679,7 +701,7 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
 
         create_parent_monitor(event, spec.leader_pid)
         create_mouse_reset_monitor(event, spec, ipc, **kwargs)
-        dual = cfg.overseasAfterDaily
+        dual = spec.scheduled and cfg.overseasAfterDaily
         if dual and (not spec.game_launch or not spec.game_launch.executable or not spec.overseas_launch):
             logger.error("Dual-client dailies require a registered domestic installation")
             _report_daily_result(ctx, False)
@@ -692,14 +714,20 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
                 notify(ipc, "finish", "日常完成" if succeeded else "日常失败")
             overseas = spec.overseas_launch
             notify(ipc, "overseas", overseas.executable)
-            if not overseas.executable or Path(overseas.executable) == Path(spec.game_launch.executable):
+            overseas_path = hwnd_util.get_ww_exe_path(overseas.executable)
+            if not overseas_path or Path(overseas_path).resolve() == Path(spec.game_launch.executable).resolve():
                 logger.error("No distinct international game installation found")
                 succeeded = False
             else:
+                if not _close_domestic_client(ctx):
+                    notify(ipc, "finish", "国服退出失败，暂停切服")
+                    _report_daily_result(ctx, False)
+                    return
                 logger.info("Starting international dailies with the current account: %s", overseas.executable)
                 overseas_spec = replace(spec, game_launch=overseas, overseas_launch=None, is_overseas=True)
                 overseas_ctx, _ = task_init(event, overseas_spec, ipc, is_thread=True, source=MsgSource.DAILY_TASK)
                 overseas_ctx.runtime.cfg.daily.multiAccount = False
+                overseas_ctx.runtime.cfg.daily.startGame = True
                 overseas_ok = _run_daily_client(overseas_ctx, (), (), **kwargs)
                 notify(ipc, "finish", "日常完成" if overseas_ok else "日常失败")
                 succeeded = succeeded and overseas_ok
@@ -724,7 +752,7 @@ def _run_daily_client(ctx, suffixes, configured_suffixes, **kwargs):
     cfg = ctx.runtime.cfg.daily
     pre_task = PrepareTask(event, spec, ipc, **kwargs)
     # 启动游戏
-    if cfg.startGame:
+    if cfg.startGame or spec.overseas_launch:
         try:
             ready = pre_task.start_game() and ctx.window_service.refresh()
         except StopError:

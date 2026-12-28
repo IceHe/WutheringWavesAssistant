@@ -80,3 +80,48 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(body["Status"], "kicked")
         self.assertEqual(body["Energy"]["Source"], "measured")
         self.assertNotIn("Crystal", body["Energy"])
+
+    def test_qr_login_matches_unique_uid_only(self):
+        self.get.return_value.json.return_value[0]["phone_number"] = "1235611"
+        self.sender.flush()
+        body = json.loads(self.put.call_args.kwargs["data"])
+        self.assertNotIn("Tail", body)
+        self.assertEqual(body["UID"], self.rec.uid)
+
+    def test_crystal_and_accumulated_claims(self):
+        self.rec.record("体力", balance=240, crystal=0)
+        self.rec.record("活跃已满")
+        self.rec.record("无音区", "甲", 120, 120)
+        first, _ = self.snapshot()
+        self.assertEqual(first["Energy"]["Crystal"], 0)
+        self.assertNotIn("daily_task", [e["Kind"] for e in first["Events"]])
+        other = Recorder("917A", self.path)
+        other.sync = True
+        other.uid = self.rec.uid
+        other.record("流程", "已开始")
+        other.record("体力", balance=120, crystal=37)
+        other.record("无音区", "乙", 120, 0)
+        other.record("流程", "流程结束")
+        with closing(sqlite3.connect(self.path)) as db:
+            body = json.loads(db.execute("SELECT body FROM daily_outbox WHERE run=?", (other.run,)).fetchone()[0])
+        self.assertEqual(body["Energy"]["Crystal"], 37)
+        self.assertEqual([e["Kind"] for e in body["Events"]].count("daily_task"), 1)
+
+    def test_settlement_keeps_final_progress_and_claims(self):
+        self.rec.record("计划", "[]")
+        self.assertFalse(self.snapshot()[0]["Events"])
+        self.rec.record("计划", '["甲","乙","丙"]')
+        self.rec.record("聚落", "甲")
+        self.rec.record("无音区", "测试", 60, 0)
+        self.rec.record("未解锁", "乙")
+        body, _ = self.snapshot()
+        claim, summary = body["Events"]
+        self.assertEqual(claim["Cost"], 60)
+        self.assertEqual(summary["Cleared"], ["甲"])
+        self.assertEqual(summary["Locked"], ["乙"])
+        self.assertEqual(summary["Pending"], ["丙"])
+
+    def test_settlement_reset(self):
+        events = [dict(Kind="settlement", At="2026-12-27T19:59:59+00:00", Targets=["甲"]),
+                  dict(Kind="settlement", At="2026-12-27T20:00:00+00:00", Targets=["乙"])]
+        self.assertEqual(sync.compact_settlements(events), events)

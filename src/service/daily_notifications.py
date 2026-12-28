@@ -61,6 +61,8 @@ def result_text(account, status, row):
         status = "日常结束，聚落待确认"
     balance = row.balance if row.balance is not None else "未知"
     lines = [f"鸣潮 · {account} · {status}", f"本次消耗 {row.spent} 体力，剩余 {balance}"]
+    if row.crystal is not None:
+        lines.append(f"结晶波片 {row.crystal}")
     for (kind, name), cost in row.costs.items():
         lines.append(f"{kind} · {name} {cost} 体力")
     if row.remaining == 0:

@@ -46,7 +46,7 @@ class BaseTask(QObject):
     def validate(self, **kwargs) -> ValidationResult:
         raise NotImplementedError()
 
-    def submit(self, start: bool):
+    def submit(self, start: bool, *, scheduled=False):
         logger.debug(f"Submitting {self.id}")
         if start:
             self.start_time = datetime.now()
@@ -54,7 +54,7 @@ class BaseTask(QObject):
             signalBus.homeMessageSignal.emit(f"{self.tr("Start")} {self.name}")
             # if self.id == TaskId.AutoBossProcessTask:
             #     signalBus.homeMessageSignal.emit(f"最近低调一点，别通宵挂")
-            globalSignal.executeTaskSignal.emit(self.id, "START")
+            globalSignal.executeTaskSignal.emit(self.id, "SCHEDULED_START" if scheduled else "START")
             return
 
         globalSignal.executeTaskSignal.emit(self.id, "STOP")
