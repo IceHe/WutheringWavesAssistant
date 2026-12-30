@@ -23,7 +23,7 @@ STATES = {"登录超时": "login_timeout", "流程结束": "completed", "流程�
 KINDS = {"游园通关": "tour_win", "游园失败": "tour_fail", "游园上限": "tour",
          "周本上限": "boss_left", "周本剩余": "boss_left",
          "定向合成完成": "weekly_synthesis", "小团快跑完成": "daily_small_run"}
-TERMINAL = {"completed", "failed", "stopped", "kicked", "login_timeout", "crashed", "window_lost", "process_exit"}
+TERMINAL = {"banned", "completed", "failed", "stopped", "kicked", "login_timeout", "crashed", "window_lost", "process_exit"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS daily_outbox(
  run TEXT PRIMARY KEY, owner INTEGER, body TEXT, pending INTEGER DEFAULT 1,
  problem TEXT DEFAULT '', binding TEXT, retry REAL DEFAULT 0, attempts INTEGER DEFAULT 0)"""

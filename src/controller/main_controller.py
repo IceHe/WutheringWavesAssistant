@@ -47,6 +47,7 @@ class TaskMonitor:
         else:
             self.game_launch = self.get_game_launch()
         self.game_path = self.game_launch.executable
+        self.daily_account = ""
         logger.info("Path: %s", self.game_path)
 
         # 游戏定时重启参数
@@ -92,7 +93,7 @@ class TaskMonitor:
         task_name = "DailyTask"
         process, event, _, ipc = self.running_tasks[task_name]
         reporter = DailyReporter(self.game_path)
-        while self._monitor_event.is_set() and event.is_set():
+        while self._monitor_event.is_set() and event.is_set() and not self.parent.ban_alarm.is_set():
             try:
                 message = ipc.event_queue.get(timeout=1)
             except queue.Empty:
@@ -107,8 +108,12 @@ class TaskMonitor:
                     message = {"task": {task_name: "failed"}}
             if "daily_notice" in message:
                 reporter.handle(*message["daily_notice"])
+                self.parent.daily_run.value = str(reporter.run or "") if reporter.started else ""
+                self.daily_account = reporter.account if reporter.started else ""
                 continue
             status = message.get("task", {}).get(task_name)
+            if self.parent.ban_alarm.is_set():
+                return
             if status in ("finished", "failed"):
                 reporter.finish("日常完成" if status == "finished" else "日常失败")
                 # Give the worker time to release controls and restore game audio.
@@ -119,8 +124,13 @@ class TaskMonitor:
                 if self._monitor_event.is_set():
                     self.parent.stop_task_in_monitor(task_name)
                     globalSignal.taskInfoBarSignal.emit(task_name, status, 3000)
+                    if (status == "finished" and self.rt_cfg.daily.exitAfterDaily
+                            and not self.parent.ban_alarm.is_set() and not self.parent.active_task_names()):
+                        logger.info("All daily accounts completed, exiting WWA")
+                        globalSignal.sysExitSignal.emit(0)
                 return
-        reporter.finish("日常已停止")
+        if not self.parent.ban_alarm.is_set():
+            reporter.finish("日常已停止")
 
     def _run_SoarToTheBeatTask(self, task_name: str):
         logger.info("任务监控线程开始运行")
@@ -260,7 +270,7 @@ class TaskMonitor:
                     if not event.is_set():
                         continue
                     self._sleep(1)
-                    if not event.is_set() or process_task.is_alive():
+                    if self.parent.ban_alarm.is_set() or not event.is_set() or process_task.is_alive():
                         continue
                     if self.task_restart_time is None or time.monotonic() - self.task_restart_time > self.task_restart_cooldown:
                         self.task_restart_time = time.monotonic()
@@ -492,6 +502,10 @@ class MainController:
             "ExploreTask": ExploreTask,
         }
         self.running_tasks: Dict[str, Sequence] = {}
+        import ctypes
+        self.daily_run = multiprocessing.Array(ctypes.c_wchar, 256)
+        self.ban_alarm = multiprocessing.Event()
+        self.ban_shutdown = threading.Thread(target=self._wait_for_ban, name="ban-shutdown", daemon=True)
         self._lock = threading.Lock()
 
         self.task_monitor = None
@@ -503,8 +517,42 @@ class MainController:
         # 跨进程桥
         self.proc_bridge = ProcessBridge(self.msg_bus)
         self.proc_bridge.start()
+        self.ban_shutdown.start()
         # 注册订阅
         # self.msg_bus.subscribe(lambda _msg: logger.warning(_msg), source=MsgSource.DAILY_TASK)
+
+    def _wait_for_ban(self):
+        self.ban_alarm.wait()
+        logger.critical("检测到游戏封禁提示，停止所有任务并退出 WWA")
+        if self.task_monitor:
+            self.task_monitor.stop(False)
+        tasks = list(self.running_tasks.values())
+        for _, event, _, _ in tasks:
+            event.clear()
+        try:
+            from src.service.daily_notifications import publish
+            account = self.task_monitor.daily_account if self.task_monitor else ""
+            text = f"鸣潮 · 封禁警报 · {account or '当前账号'}\n游戏出现账号封禁提示，WWA 已停止全部任务并退出账号轮换，请人工核查。"
+
+            def alert():
+                if not publish(text, urgent=True):
+                    logger.error("封禁告警发送失败")
+
+            # Don't let a slow connection hold up termination or bypass the exit path.
+            sender = threading.Thread(target=alert, name="ban-ntfy", daemon=True)
+            sender.start()
+            for task, _, _, _ in tasks:
+                try:
+                    task.stop(.1)
+                except Exception:
+                    logger.exception("Emergency task stop failed")
+            sender.join(timeout=8)
+            if sender.is_alive():
+                logger.error("封禁告警发送超时")
+        finally:
+            if "--task" not in sys.argv and not any(arg.startswith("--task=") for arg in sys.argv):
+                from src.gui.common.globals import globalSignal
+                globalSignal.sysExitSignal.emit(1)
 
     def active_task_names(self) -> frozenset[str]:
         with self._lock:
@@ -514,6 +562,8 @@ class MainController:
         logger.debug("task_name: %s, task_ops: %s", task_name, task_ops)
         with self._lock:
             if task_ops in (TaskOpsEnum.START.value, TaskOpsEnum.SCHEDULED_START.value):
+                if self.ban_alarm.is_set():
+                    return False, "检测到账号封禁，所有任务已停止"
                 logger.info("准备开启任务: %s", task_name)
                 if self.running_tasks.get(task_name):
                     logger.warning("任务已存在，请勿重复提交")
@@ -539,6 +589,8 @@ class MainController:
     def _run_task(self, task_name: str, *, scheduled=False):
         spec = TaskSpec(scheduled=scheduled)
         ipc = IPCManager()
+        ipc.daily_run = self.daily_run
+        ipc.ban_alarm = self.ban_alarm
 
         if task_name in []:
             ipc.log_queue = None
@@ -572,9 +624,15 @@ class MainController:
         else:
             spec.ocr_use_gpu = False
 
+        if self.ban_alarm.is_set():
+            return
         task.start()
         self.running_tasks[task_name] = running_task
         self.task_monitor = monitor
+        if self.ban_alarm.is_set():
+            event.clear()
+            task.stop(.1)
+            return
         monitor.start()
 
     def _stop_task(self, task_name: str):

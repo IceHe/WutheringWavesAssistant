@@ -62,6 +62,8 @@ def _run_task(task: str):
     task, event, spec, ipc = server.running_tasks[task]
     while event.is_set():
         time.sleep(0.5)
+    if server.ban_alarm.is_set():
+        server.ban_shutdown.join(timeout=10)
 
 def _run_gui():
     # 启动后台

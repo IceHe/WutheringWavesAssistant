@@ -217,6 +217,7 @@ class ParamConfig(QConfig):
     secondDailyLastDate = ConfigItem("Daily", "SecondScheduleLastDate", "")
     # 培养目标
     focusResonator = ConfigItem("Daily", "FocusResonator", None)
+    exitAfterDaily = ConfigItem("Daily", "ExitAfterDaily", False, BoolValidator())
     overseasAfterDaily = ConfigItem("Daily", "OverseasAfterDaily", False, BoolValidator())
     dailyMultiAccount = ConfigItem("Daily", "MultiAccount", False, BoolValidator())
     dailyAccountSuffixes = ConfigItem("Daily", "AccountSuffixes", "")

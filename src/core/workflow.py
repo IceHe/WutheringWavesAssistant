@@ -163,6 +163,7 @@ class IPCManager:
     def __init__(self):
         self.log_queue = None  # multiprocessing.Queue
         self.event_queue = None  # multiprocessing.Queue | queue.Queue
+        self.ban_alarm = None  # Shared by all tasks in one WWA instance.
         self.proc_queue = None  # multiprocessing.Queue
         self.combat_count = multiprocessing.Value("i", 0)
         self.absorb_count = multiprocessing.Value("i", 0)

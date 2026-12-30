@@ -100,6 +100,7 @@ class DailyRuntimeConfig:
         self.muteGame: bool = bool(cfg.muteGame)
         self.unmuteGame: bool = bool(cfg.unmuteGame)
         self.overseasAfterDaily = cfg.overseasAfterDaily
+        self.exitAfterDaily = cfg.exitAfterDaily
         self.multiAccount = cfg.multiAccount
         self.accountSuffixes = cfg.accountSuffixes
         self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)

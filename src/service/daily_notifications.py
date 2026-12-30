@@ -16,12 +16,14 @@ URL = "https://ntfy.icehe.life/wuwa"
 _sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="daily-ntfy")
 
 
-def publish(text):
+def publish(text, *, urgent=False):
     try:
         secret = win32cred.CredRead(CREDENTIAL, win32cred.CRED_TYPE_GENERIC)["CredentialBlob"]
         headers = {"Authorization": "Bearer " + secret.decode("utf-16le"),
                    "Content-Type": "text/plain; charset=utf-8"}
-        with requests.post(URL, headers=headers, data=text.encode("utf-8"), timeout=(4, 6),
+        if urgent:
+            headers.update({"Priority": "5", "Tags": "rotating_light"})
+        with requests.post(URL, headers=headers, data=text.encode("utf-8"), timeout=(3, 4) if urgent else (4, 6),
                            allow_redirects=False) as response:
             if 200 <= response.status_code < 300:
                 return True

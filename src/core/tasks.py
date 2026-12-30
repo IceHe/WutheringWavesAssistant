@@ -322,6 +322,11 @@ def task_init(event, spec: TaskSpec, ipc: IPCManager, is_thread=False, source=No
     if ctx.runtime.cfg and ctx.runtime.cfg.game:
         ctx.window_service.set_lang(ctx.runtime.cfg.game.gameLanguage)
 
+    if getattr(ipc, "ban_alarm", None) is not None:
+        if ipc.ban_alarm.is_set() is True:
+            raise StopError()
+        from src.service.ban_guard import watch
+        watch(ctx)
     return ctx, container
 
 
@@ -594,7 +599,8 @@ def _run_daily_accounts(ctx, suffixes, *, configured_suffixes=None):
     switcher = SavedAccountSwitcher(ctx, configured_suffixes if configured_suffixes is not None else suffixes)
     failed = []
     for index, suffix in enumerate(suffixes, 1):
-        if not ctx.runtime.stop_event.is_set():
+        alarm = getattr(ctx.ipc, "ban_alarm", None)
+        if not ctx.runtime.stop_event.is_set() or (alarm is not None and alarm.is_set() is True):
             raise StopError()
         logger.info("Daily account %d/%d: switching to account ending in %s", index, len(suffixes), suffix)
         _begin_daily_run(ctx, suffix)
@@ -736,6 +742,8 @@ def daily_task(event, spec: TaskSpec, ipc: IPCManager, **kwargs):
         notify(ipc, "finish", "被顶号，日常中断")
         _report_daily_result(ctx, False)
     except (KeyboardInterrupt, StopError):
+        if getattr(ipc, "ban_alarm", None) is not None and ipc.ban_alarm.is_set() is True:
+            return
         logger.info("Daily task stopped")
         notify(ipc, "finish", "日常已停止")
     except Exception as e:

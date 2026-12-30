@@ -177,7 +177,7 @@ class DailyScheduleGuiTest(unittest.TestCase):
         items = (paramConfig.dailyScheduleEnabled, paramConfig.dailyScheduleTime,
                  paramConfig.dailyScheduleLastDate, paramConfig.dailyMultiAccount,
                  paramConfig.secondDailyEnabled, paramConfig.secondDailyTime, paramConfig.secondDailyLastDate,
-                 paramConfig.overseasAfterDaily)
+                 paramConfig.overseasAfterDaily, paramConfig.exitAfterDaily)
         for item in items:
             self.addCleanup(paramConfig.set, item, paramConfig.get(item), False)
 
@@ -198,6 +198,9 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.assertEqual(editor.time(), QTime(4, 5))
                 self.assertFalse(editor.isEnabled())
                 self.assertFalse(home._daily_schedule_timer.isActive())
+                auto_exit = home.contentWidget.daily.exitAfterDaily
+                self.assertFalse(auto_exit.isChecked())
+                auto_exit.setChecked(True)
                 switch = home.contentWidget.daily.overseasAfterDaily
                 self.assertFalse(switch.isChecked())
                 switch.setChecked(True)
@@ -243,6 +246,7 @@ class DailyScheduleGuiTest(unittest.TestCase):
                 self.addCleanup(reopened.close)
                 self.assertTrue(reopened.dailyScheduleCheckBox.isChecked())
                 self.assertEqual(reopened.dailyScheduleTimeEdit.time(), QTime(6, 30))
+                self.assertTrue(reopened.exitAfterDaily.isChecked())
                 self.assertTrue(reopened.overseasAfterDaily.isChecked())
                 self.assertTrue(reopened.secondDailyCheckBox.isChecked())
                 self.assertEqual(reopened.secondDailyTimeEdit.time(), QTime(16, 2))

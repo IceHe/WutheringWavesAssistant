@@ -14,6 +14,7 @@ from src.core.interface import OCRService, ImgService, WindowService
 from src.core.pages import OcrResult
 from src.core.regions import Position, RapidocrPosition, TextPosition, DynamicPosition, PaddleocrPosition
 from src.core.runtime import Device
+from src.service.ban_guard import check_result
 from src.util import rapidocr_util
 from src.util.wrap_util import timeit
 
@@ -395,6 +396,7 @@ class RapidOcrServiceImpl(AbstractOcrService):
         else:
             raise NotImplementedError("不支持的识别方式")
         ocr_result = OcrResult(itf.restore_boxes(result))
+        check_result(self._context, ocr_result)
         # logger.debug(f"ocr_result: {ocr_result}")
         return ocr_result
         # finally:
@@ -511,6 +513,7 @@ class PaddleOcrServiceImpl(AbstractOcrService):
         else:
             raise NotImplementedError("不支持的识别方式")
         ocr_result = OcrResult(itf.restore_boxes(result))
+        check_result(self._context, ocr_result)
         # logger.debug(f"ocr_result: {ocr_result}")
         return ocr_result
 
