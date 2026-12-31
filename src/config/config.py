@@ -109,6 +109,7 @@ class DailyConfig(ConfigBase):
     overseasAfterDaily: bool = False
     exitAfterDaily: bool = False
     closeGameAfterDaily: bool = False
+    dailyDoubleOnly: bool = False
     multiAccount: bool = False
     accountSuffixes: str = ""
     accountDisabledSuffixes: list[str] = Field(default_factory=list)

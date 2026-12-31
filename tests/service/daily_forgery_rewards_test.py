@@ -9,11 +9,12 @@ from src.service import daily_workflow
 
 
 class AccountForgeryRewardsTest(unittest.TestCase):
-    def run_forgery(self, guidebook_reads, reward_reads, *, outcome="claimed", double_only=False):
-        local = daily_workflow.TaskLocal("6663")
+    def run_forgery(self, guidebook_reads, reward_reads, *, outcome="claimed", double_only=False, strict=False, suffix="6663"):
+        local = daily_workflow.TaskLocal(suffix)
         local.stats = self.stats = Mock()
         local.account_forgery_id = I18nText.WingfallChasm
-        local.forgery_double_only = double_only
+        local.forgery_double_only = double_only or strict
+        local.daily_double_only = strict
         dungeon = local.wingfallChasmFSM
         for challenge in local.forgeryChallengeFSM.children:
             challenge.set_enabled(challenge is dungeon)
@@ -78,6 +79,14 @@ class AccountForgeryRewardsTest(unittest.TestCase):
             status, claims, _, _, _ = self.run_forgery(reads or [initial], reads, double_only=True)
             self.assertEqual(status, TaskStatus.COMPLETED)
             self.assertEqual(claims, [0] * (initial // 80))
+
+    def test_strict_rechecks_guidebook(self):
+        for suffix in (None, "6663"):
+            for balance in (79, None, 80):
+                reads = [240, balance, 0]
+                status, claims, _, _, _ = self.run_forgery(reads, [240, 80], strict=True, suffix=suffix)
+                self.assertEqual(claims, [0, 0] if balance == 80 else [0])
+                self.assertEqual(status, TaskStatus.FAILED if balance is None else TaskStatus.COMPLETED)
 
     def test_skips_below_120_without_fighting(self):
         status, claims, combat, _, _ = self.run_forgery([119], [])

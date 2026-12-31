@@ -219,6 +219,7 @@ class ParamConfig(QConfig):
     focusResonator = ConfigItem("Daily", "FocusResonator", None)
     exitAfterDaily = ConfigItem("Daily", "ExitAfterDaily", False, BoolValidator())
     closeGameAfterDaily = ConfigItem("Daily", "CloseGameAfterDaily", False, BoolValidator())
+    dailyDoubleOnly = ConfigItem("Daily", "DailyDoubleOnly", False, BoolValidator())
     overseasAfterDaily = ConfigItem("Daily", "OverseasAfterDaily", False, BoolValidator())
     dailyMultiAccount = ConfigItem("Daily", "MultiAccount", False, BoolValidator())
     dailyAccountSuffixes = ConfigItem("Daily", "AccountSuffixes", "")

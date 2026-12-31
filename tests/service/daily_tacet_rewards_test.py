@@ -187,7 +187,7 @@ class TacetRewardWorkflowTest(unittest.TestCase):
                 snapshot = Config.from_dict({"Daily": daily_settings}).to_dict()
                 runtime = SimpleNamespace(cfg=RuntimeConfig(snapshot))
                 dungeon_task = LatchTaskFSM(name=I18nText.TacetFieldHeartOfStillness)
-                local = SimpleNamespace(tacetSuppressionFSM=TaskFSMGroup(dungeon_task), account_suffix=None,
+                local = SimpleNamespace(tacetSuppressionFSM=TaskFSMGroup(dungeon_task), account_suffix=None, daily_double_only=False,
                                         doubleDropTacetSuppressionFSM=Mock(is_active=False), members=[])
                 ctx = SimpleNamespace(tr=I18nTr(Language.ZH), control_service=Mock(), img_service=Mock(),
                                       runtime=runtime)
@@ -240,8 +240,9 @@ class TacetRewardWorkflowTest(unittest.TestCase):
 
 
 class AccountTacetRewardWorkflowTest(unittest.TestCase):
-    def run_tacet(self, *, initial, reads, outcome="claimed", account_suffix="6663"):
+    def run_tacet(self, *, initial, reads, outcome="claimed", account_suffix="6663", strict=False):
         local = daily_workflow.TaskLocal(account_suffix)
+        local.daily_double_only = strict
         local.stats = self.stats = Mock()
         dungeon = local.tacetFieldHeartOfStillnessFSM
         for challenge in local.tacetSuppressionFSM.children:
@@ -295,13 +296,23 @@ class AccountTacetRewardWorkflowTest(unittest.TestCase):
             patch.object(daily_workflow, "UIOp", return_value=ui),
             patch.object(daily_workflow, "RoiEx"),
             patch.object(daily_workflow.Slider, "points", return_value=[object()]),
-            patch.object(daily_workflow, "query_waveplate_guidebook", return_value=(initial, 0)),
+            patch.object(daily_workflow, "query_waveplate_guidebook", side_effect=[(n, 0) for n in initial] if strict else [(initial, 0)]),
             patch.object(daily_workflow, "query_waveplate_claim_rewards",
                          side_effect=[(waveplates, 0) for waveplates in reads]),
             patch.object(daily_workflow, "create_combat_system", return_value=combat),
         ):
-            daily_workflow.doTacetSuppression(ctx, local)
+            for _ in range(3 if strict else 1):
+                daily_workflow.doTacetSuppression(ctx, local)
         return dungeon.status, ui, tr, combat
+
+    def test_strict_rechecks_guidebook(self):
+        for suffix in (None, "6663"):
+            for balance in (119, None, 120):
+                status, ui, tr, combat = self.run_tacet(initial=[240, balance, 0], reads=[240, 120],
+                                                        account_suffix=suffix, strict=True)
+                self.assertEqual(status, TaskStatus.FAILED if balance is None else TaskStatus.COMPLETED)
+                self.assertEqual(ui.click_text.call_args_list.count(call(tr(I18nText.TacetFieldClaimX2), delay=0.4)),
+                                 2 if balance == 120 else 1)
 
     def test_claims_only_increments_of_120_from_current_waveplates(self):
         for initial, reads in ((119, []), (120, [120]), (180, [180]), (240, [240, 120])):

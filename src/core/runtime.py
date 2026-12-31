@@ -102,6 +102,7 @@ class DailyRuntimeConfig:
         self.overseasAfterDaily = cfg.overseasAfterDaily
         self.exitAfterDaily = cfg.exitAfterDaily
         self.closeGameAfterDaily = cfg.closeGameAfterDaily
+        self.dailyDoubleOnly = cfg.dailyDoubleOnly
         self.multiAccount = cfg.multiAccount
         self.accountSuffixes = cfg.accountSuffixes
         self.accountDisabledSuffixes = frozenset(cfg.accountDisabledSuffixes)

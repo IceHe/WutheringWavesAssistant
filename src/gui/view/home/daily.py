@@ -2224,7 +2224,9 @@ class DailyWidget(MyScrollArea):
         self.exitAfterDaily = CheckBox(self.tr("日常完成后退出 WWA"), self.container)
         self.exitAfterDaily.setToolTip(self.tr("手动和定时日常均生效。全部账号及所选区服成功结束后，等待网站同步最多 15 秒，再退出助手。"))
         self.closeGameAfterDaily = CheckBox(self.tr("日常完成后关闭鸣潮和启动器"), self.container)
+        self.dailyDoubleOnly = CheckBox(self.tr("技能材料和无音区只打双倍"), self.container)
         self.closeGameAfterDaily.setToolTip(self.tr("手动和定时日常均生效。关闭最后运行的本地鸣潮及其安装目录下的启动器。"))
+        self.dailyDoubleOnly.setToolTip(self.tr("普通和多账号日常均生效。领奖后回指南读取体力，凝素领域不足80、无音区不足120或读取失败时停止续打。"))
         self.overseasAfterDaily = CheckBox(self.tr("定时日常结束后关闭国服并运行国际服"), self.container)
         self.overseasAfterDaily.setToolTip(self.tr("两个定时时段均生效。国际服只运行当前登录账号一次，使用全局刷取设置。"))
         self.startGameCheckBox = CheckBox(self.tr("Start Game"), self.container)
@@ -2506,6 +2508,8 @@ class DailyWidget(MyScrollArea):
         self.gridLayout.addWidget(self.exitAfterDaily, row, 1, 1, 2)
         row += 1
         self.gridLayout.addWidget(self.closeGameAfterDaily, row, 1, 1, 2)
+        row += 1
+        self.gridLayout.addWidget(self.dailyDoubleOnly, row, 1, 1, 2)
 
         row += 1
         self.gridLayout.addLayout(self.contentBottomLayout, row, 0, 1, 2)
@@ -2551,6 +2555,8 @@ class DailyWidget(MyScrollArea):
             lambda checked: paramConfig.set(paramConfig.pioneerPodcastOpen, checked))
         self.closeGameAfterDaily.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.closeGameAfterDaily, checked))
+        self.dailyDoubleOnly.toggled.connect(
+            lambda checked: paramConfig.set(paramConfig.dailyDoubleOnly, checked))
         self.exitAfterDaily.toggled.connect(
             lambda checked: paramConfig.set(paramConfig.exitAfterDaily, checked))
         self.overseasAfterDaily.toggled.connect(
@@ -2627,6 +2633,7 @@ class DailyWidget(MyScrollArea):
         self.pioneerPodcastCheckBox.setChecked(paramConfig.get(paramConfig.pioneerPodcastOpen))
         self.exitAfterDaily.setChecked(paramConfig.get(paramConfig.exitAfterDaily))
         self.closeGameAfterDaily.setChecked(paramConfig.get(paramConfig.closeGameAfterDaily))
+        self.dailyDoubleOnly.setChecked(paramConfig.get(paramConfig.dailyDoubleOnly))
         self.overseasAfterDaily.setChecked(paramConfig.get(paramConfig.overseasAfterDaily))
         self.startGameCheckBox.setChecked(paramConfig.get(paramConfig.startGame))
         self.muteGameCheckBox.setChecked(paramConfig.get(paramConfig.muteGame))
@@ -2771,6 +2778,7 @@ class DailyWidget(MyScrollArea):
 
         self.exitAfterDaily.setChecked(False)
         self.closeGameAfterDaily.setChecked(False)
+        self.dailyDoubleOnly.setChecked(False)
         self.overseasAfterDaily.setChecked(False)
         self.startGameCheckBox.setChecked(True)
         self.muteGameCheckBox.setChecked(False)

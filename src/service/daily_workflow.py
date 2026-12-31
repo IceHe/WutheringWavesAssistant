@@ -43,6 +43,7 @@ class TaskLocal:
         self.account_forgery_id: str | None = None
         self.checked_bonus_pages = set()
         self.account_forgery_claims = 0
+        self.daily_double_only = False
         self.forgery_double_only = False
         self.combat_system = None
         ### ------- Guidebook MaterialCollection ForgeryChallenge -------
@@ -1052,7 +1053,7 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             break
         dungeon_name = ctx.tr(dungeon.id)
         cost = dungeon.waveplate or 40
-        account_claim = local.account_forgery_id == dungeon.id
+        account_claim = local.daily_double_only or local.account_forgery_id == dungeon.id
         required_waveplate = cost
         if local.forgery_double_only:
             required_waveplate = cost * 2
@@ -1082,6 +1083,11 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             if cur_waveplate is not None:
                 record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
             if cur_waveplate is None:
+                if local.daily_double_only:
+                    logger.warning("无法识别指南体力，停止双倍挑战")
+                    fsm.fail()
+                    ui.esc()
+                    return False
                 return _fail()
             # 体力不足
             if cur_waveplate < required_waveplate:
@@ -1277,6 +1283,10 @@ def doForgeryChallenge(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
                 if cur_waveplate is None:
+                    if local.daily_double_only:
+                        fsm.fail()
+                        ui.esc()
+                        return False
                     return _fail()
                 if account_claim:
                     if cur_waveplate < required_waveplate:
@@ -1381,7 +1391,7 @@ def _claim_account_forgery_reward(ctx: NodeContext, local: TaskLocal, ui: UIOp, 
     logger.info("Account %s: confirmed forgery reward claim %d", local.account_suffix,
                 local.account_forgery_claims)
     finished = last_double if local.forgery_double_only else local.account_forgery_claims == 2
-    if finished:
+    if finished and not local.daily_double_only:
         fsm.complete()
     # Reenter through the guidebook, as the existing forgery workflow does between clears.
     if not ui.click_text(exit_text, delay=0.3, times=2, interval=0.3):
@@ -1984,7 +1994,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
         dungeon_name = ctx.tr(dungeon.id)
         logger.info(f"{dungeon_name.raw}")
         cost = dungeon.waveplate or 60
-        required_waveplate = 2 * cost if account_suffix else cost
+        required_waveplate = 2 * cost if account_suffix or local.daily_double_only else cost
 
         def _fail():
             ui.esc().sleep(1.2)
@@ -2017,6 +2027,11 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
             if cur_waveplate is not None:
                 record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
             if cur_waveplate is None:
+                if local.daily_double_only:
+                    logger.warning("无法识别指南体力，停止双倍挑战")
+                    fsm.fail()
+                    ui.esc()
+                    return False
                 if account_suffix:
                     logger.warning("Account %s: could not read waveplates before tacet challenge", account_suffix)
                     fsm.fail()
@@ -2238,7 +2253,7 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                 if cur_waveplate is not None:
                     record(local, "体力", balance=cur_waveplate, crystal=waveplate_crystal)
 
-                if account_suffix:
+                if account_suffix or local.daily_double_only:
                     if cur_waveplate is None:
                         logger.warning("Account %s: could not read waveplates at tacet claim", account_suffix)
                         return _finish_account_challenge(False)
@@ -2252,6 +2267,12 @@ def doTacetSuppression(ctx: NodeContext, local: TaskLocal, **kwargs) -> bool:
                     record(local, "无音区", dungeon_name.raw, required_waveplate, remaining)
                     logger.info("Account %s: confirmed tacet double claim, %d waveplates remaining",
                                 account_suffix, remaining)
+                    if local.daily_double_only:
+                        # Return through the guidebook for a fresh reading before the next fight.
+                        if not ui.snapshot().click_text(ctx.tr(I18nText.TacetFieldExit), delay=0.3, times=2, interval=0.3):
+                            ui.esc()
+                        ui.sleep(1.2)
+                        return True
                     if remaining < required_waveplate:
                         return _finish_account_challenge(True)
                     _close_blitz_mode(ui)
@@ -3310,6 +3331,8 @@ class DailyWorkflow(AbstractWorkflow):
         """根据配置初始化任务状态"""
         cfg = self.ctx.runtime.cfg.daily
         logger.debug(f"cfg: {cfg}")
+        self.local.daily_double_only = cfg.dailyDoubleOnly is True
+        self.local.forgery_double_only = self.local.daily_double_only
         suffix = self.local.account_suffix
         weekly_id = None
         if suffix not in cfg.accountWeeklyChallengeDisabledSuffixes:
