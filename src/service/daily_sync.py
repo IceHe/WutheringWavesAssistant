@@ -169,6 +169,7 @@ def match(body, accounts):
 class Sender:
     def __init__(self, path=DB):
         self.path = path
+        self.wake = threading.Event()
         self.paused = False
 
     def send(self, db, run, raw, binding, headers):
@@ -245,7 +246,7 @@ class Sender:
             if self.paused:
                 return
             rows = db.execute("""SELECT run,body,binding,attempts FROM daily_outbox
-                                 WHERE pending=1 AND problem='' AND retry<=? ORDER BY rowid""",
+                                 WHERE pending=1 AND problem='' AND retry<=? ORDER BY CASE WHEN json_extract(body,'$.Status')='banned' THEN 0 ELSE 1 END, rowid""",
                               (time.time(),)).fetchall()
             if not rows:
                 return
@@ -291,8 +292,26 @@ class Sender:
                 self.flush()
             except Exception as exc:
                 logger.warning("WWA queue unavailable (%s)", type(exc).__name__)
-            time.sleep(2)
+            self.wake.wait(2)
+            self.wake.clear()
+
+    def wait_for_sync(self, run, deadline):
+        if not self.path.exists():
+            return
+        self.wake.set()
+        with closing(sqlite3.connect(self.path, timeout=.2)) as db:
+            while time.monotonic() < deadline:
+                row = db.execute("SELECT pending,problem,attempts FROM daily_outbox WHERE run=?", (run,)).fetchone()
+                if not row or not row[0]:
+                    return
+                if row[1] or self.paused:
+                    logger.warning("网站同步暂停，保留待发送记录")
+                    return
+                time.sleep(min(.1, max(0, deadline - time.monotonic())))
+            logger.warning("退出前网站同步超时，保留待发送记录")
 
 
 def start():
-    threading.Thread(target=Sender().work, daemon=True, name="wwa-sync").start()
+    sender = Sender()
+    threading.Thread(target=sender.work, daemon=True, name="wwa-sync").start()
+    return sender

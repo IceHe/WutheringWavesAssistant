@@ -63,7 +63,7 @@ def _run_task(task: str):
     while event.is_set():
         time.sleep(0.5)
     if server.ban_alarm.is_set():
-        server.ban_shutdown.join(timeout=10)
+        server.ban_shutdown.join()
 
 def _run_gui():
     # 启动后台

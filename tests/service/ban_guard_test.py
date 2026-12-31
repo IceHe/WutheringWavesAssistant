@@ -42,13 +42,20 @@ class BanGuardTest(unittest.TestCase):
         server.ban_alarm = threading.Event()
         server.ban_alarm.set()
         server.task_monitor = Mock()
+        server.daily_sender = Mock()
+        server.daily_run = Mock(value="test-run")
         server.gui_win_id = 1
         server.running_tasks = {"DailyTask": (Mock(), Mock(), None, None), "ExploreTask": (Mock(), Mock(), None, None)}
         with (patch("src.service.daily_notifications.publish", return_value=False) as publish,
               patch("src.gui.common.globals.globalSignal") as signal,
               patch("sys.argv", ["wwa"]),
               self.assertLogs("src.controller.main_controller", "ERROR")):
+            order = []
+            server.daily_sender.wait_for_sync.side_effect = lambda run, deadline: order.append(("sync", run))
+            server.task_monitor._close_game.side_effect = lambda wait: order.append(("game", wait))
+            signal.sysExitSignal.emit.side_effect = lambda code: order.append("exit")
             server._wait_for_ban()
+            self.assertEqual(order, [("sync", "test-run"), ("game", False), "exit"])
             for task, event, _, _ in server.running_tasks.values():
                 event.clear.assert_called_once()
                 task.stop.assert_called_once()
@@ -67,17 +74,27 @@ class BanGuardTest(unittest.TestCase):
 
     def test_exit_only_for_successful_final_daily(self):
         from src.controller.main_controller import TaskMonitor
-        for status, enabled, busy in (("finished", True, False), ("failed", True, False),
-                                      ("finished", False, False), ("finished", True, True)):
+        for status, enabled, close_game, busy, closed in (
+            ("finished", True, True, False, True),
+            ("finished", True, False, False, True),
+            ("finished", False, True, False, True),
+            ("failed", True, True, False, True),
+            ("finished", False, False, False, True),
+            ("finished", True, True, True, True),
+            ("finished", True, True, False, False),
+        ):
             monitor = TaskMonitor.__new__(TaskMonitor)
             monitor.parent = Mock()
             monitor.parent.ban_alarm = threading.Event()
             monitor.parent.active_task_names.return_value = {"ExploreTask"} if busy else set()
             monitor.rt_cfg = Mock()
             monitor.rt_cfg.daily.exitAfterDaily = enabled
+            monitor.rt_cfg.daily.closeGameAfterDaily = close_game
             monitor._monitor_event = threading.Event()
             monitor._monitor_event.set()
             monitor.game_path = None
+            monitor.cloud = False
+            monitor._close_game = Mock(return_value=closed)
             ipc = Mock()
             ipc.event_queue.get.return_value = {"task": {"DailyTask": status}}
             process = Mock()
@@ -85,8 +102,32 @@ class BanGuardTest(unittest.TestCase):
             monitor.running_tasks = {"DailyTask": (process, Mock(), None, ipc)}
             with (patch("src.controller.main_controller.DailyReporter"),
                   patch("src.gui.common.globals.globalSignal") as signal):
-                monitor._monitor_daily()
-                if enabled and not busy and status == "finished":
+                with patch("src.util.hwnd_util.close_game_launcher") as launcher:
+                    monitor._monitor_daily()
+                success = not busy and status == "finished"
+                if success and (enabled or close_game):
+                    monitor.parent.daily_sender.wait_for_sync.assert_called_once()
+                if success and close_game:
+                    monitor._close_game.assert_called_once_with(wait=False)
+                else:
+                    monitor._close_game.assert_not_called()
+                if success and close_game and closed:
+                    launcher.assert_called_once_with(monitor.game_path)
+                else:
+                    launcher.assert_not_called()
+                if success and enabled and closed:
                     signal.sysExitSignal.emit.assert_called_once_with(0)
                 else:
                     signal.sysExitSignal.emit.assert_not_called()
+
+    def test_launcher_matches_install_directory(self):
+        from src.util import hwnd_util
+        own, other = Mock(), Mock()
+        for proc in (own, other):
+            proc.info = {"name": "launcher.exe"}
+        own.exe.return_value = "C:/WW/launcher.exe"
+        other.exe.return_value = "D:/Other/launcher.exe"
+        with patch.object(hwnd_util.psutil, "process_iter", return_value=[own, other]):
+            hwnd_util.close_game_launcher("C:/WW/Wuthering Waves Game/Wuthering Waves.exe")
+        own.terminate.assert_called_once()
+        other.terminate.assert_not_called()

@@ -43,7 +43,8 @@ class TaskMonitor:
         if ("DailyTask" in running_tasks and running_tasks["DailyTask"][2].scheduled
                 and self.rt_cfg.daily.overseasAfterDaily):
             self.game_launch = self.get_game_launch(overseas=False)
-            running_tasks["DailyTask"][2].overseas_launch = self.get_game_launch(overseas=True)
+            self.game_launch_overseas = self.get_game_launch(overseas=True)
+            running_tasks["DailyTask"][2].overseas_launch = self.game_launch_overseas
         else:
             self.game_launch = self.get_game_launch()
         self.game_path = self.game_launch.executable
@@ -108,6 +109,8 @@ class TaskMonitor:
                     message = {"task": {task_name: "failed"}}
             if "daily_notice" in message:
                 reporter.handle(*message["daily_notice"])
+                if message["daily_notice"][0] == "overseas":
+                    self.game_path = self.game_launch_overseas.executable
                 self.parent.daily_run.value = str(reporter.run or "") if reporter.started else ""
                 self.daily_account = reporter.account if reporter.started else ""
                 continue
@@ -124,9 +127,26 @@ class TaskMonitor:
                 if self._monitor_event.is_set():
                     self.parent.stop_task_in_monitor(task_name)
                     globalSignal.taskInfoBarSignal.emit(task_name, status, 3000)
-                    if (status == "finished" and self.rt_cfg.daily.exitAfterDaily
+                    exit_wwa = self.rt_cfg.daily.exitAfterDaily
+                    close_game = self.rt_cfg.daily.closeGameAfterDaily and not getattr(self, "cloud", False)
+                    if (status == "finished" and (exit_wwa or close_game)
                             and not self.parent.ban_alarm.is_set() and not self.parent.active_task_names()):
-                        logger.info("All daily accounts completed, exiting WWA")
+                        logger.info("全部日常完成，等待网站同步")
+                        try:
+                            self.parent.daily_sender.wait_for_sync(self.parent.daily_run.value, time.monotonic() + 15)
+                        except Exception:
+                            logger.exception("退出前网站同步失败")
+                        if self.parent.ban_alarm.is_set() or self.parent.active_task_names():
+                            return
+                        if close_game and not self._close_game(wait=False):
+                            logger.error("游戏关闭请求失败，取消自动退出 WWA")
+                            globalSignal.taskInfoBarSignal.emit(task_name, "游戏关闭失败，请手动检查", 6000)
+                            return
+                        if close_game:
+                            hwnd_util.close_game_launcher(self.game_path)
+                        if not exit_wwa:
+                            return
+                        logger.info("日常结束，退出 WWA")
                         globalSignal.sysExitSignal.emit(0)
                 return
         if not self.parent.ban_alarm.is_set():
@@ -367,17 +387,22 @@ class TaskMonitor:
         except Exception as e:
             logger.exception(e)
 
-    def _close_game(self):
-        """ 定时重启游戏时调用，用于关闭游戏 """
+    def _close_game(self, *, wait=True) -> bool:
         try:
-            logger.info("定时关闭游戏")
+            logger.info("正在关闭游戏，路径 %s", self.game_path)
             hwnd = hwnd_util.get_hwnd(self.game_path, force=True)
             if hwnd:
-                hwnd_util.force_close_process(hwnd)
-            else:
-                logger.warning("游戏窗口不存在")
+                hwnd_util.force_close_process(hwnd, wait=wait)
+                logger.info("已确认游戏进程退出" if wait else "已发送游戏关闭请求")
+                return True
+            if hwnd_util.get_hwnds():
+                logger.warning("存在游戏窗口，但路径不匹配")
+                return False
+            logger.info("游戏窗口已关闭")
+            return True
         except Exception:
-            logger.exception("定时关闭游戏时异常")
+            logger.exception("关闭游戏时异常")
+            return False
 
     def _get_restart_duration(self) -> int | None:
         """ 获取定时重启时间 秒，为空则是关闭定时 """
@@ -482,7 +507,7 @@ class MainController:
 
     def __init__(self):
         from src.service import daily_sync
-        daily_sync.start()
+        self.daily_sender = daily_sync.start()
         logger.debug("Initializing %s", self.__class__.__name__)
 
         from src.core.tasks import (
@@ -546,10 +571,14 @@ class MainController:
                     task.stop(.1)
                 except Exception:
                     logger.exception("Emergency task stop failed")
-            sender.join(timeout=8)
+            deadline = time.monotonic() + 15
+            self.daily_sender.wait_for_sync(self.daily_run.value, deadline)
+            sender.join(timeout=max(0, min(8, deadline - time.monotonic())))
             if sender.is_alive():
                 logger.error("封禁告警发送超时")
         finally:
+            if self.task_monitor:
+                self.task_monitor._close_game(wait=False)
             if "--task" not in sys.argv and not any(arg.startswith("--task=") for arg in sys.argv):
                 from src.gui.common.globals import globalSignal
                 globalSignal.sysExitSignal.emit(1)

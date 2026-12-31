@@ -16,6 +16,7 @@ from pathlib import Path
 import psutil
 import win32api
 import win32con
+import win32event
 import win32gui
 import win32process
 
@@ -283,7 +284,25 @@ def get_ue4_client_crash_hwnd():
 
 # 强制关闭进程
 # noinspection PyUnresolvedReferences
-def force_close_process(hwnd):
+def close_game_launcher(game_path):
+    game_dir = get_wwg_path(game_path)
+    if not game_dir or game_dir.name.casefold() != "wuthering waves game":
+        return
+    launcher = game_dir.parent / LAUNCHER_EXE
+    for process in psutil.process_iter(["name"]):
+        if (process.info["name"] or "").casefold() != LAUNCHER_EXE:
+            continue
+        try:
+            if Path(process.exe()) == launcher:
+                process.terminate()
+                logger.info("已发送启动器关闭请求 %s", launcher)
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.Error:
+            logger.exception("启动器关闭失败 %s", launcher)
+
+
+def force_close_process(hwnd, *, wait=True):
     # 卡死时发送窗口消息无效
     # win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
     # 根据窗口句柄获取进程ID
@@ -297,7 +316,8 @@ def force_close_process(hwnd):
     try:
         win32api.TerminateProcess(handle, -1)
         # 等待进程真正结束，最多等 5 秒
-        win32event.WaitForSingleObject(handle, 5000)
+        if wait and win32event.WaitForSingleObject(handle, 5000) != win32event.WAIT_OBJECT_0:
+            raise TimeoutError(f"等待游戏进程 {pid} 退出超时")
     finally:
         win32api.CloseHandle(handle)  # 无论成功失败都关闭
 
